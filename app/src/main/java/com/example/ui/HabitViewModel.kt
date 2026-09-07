@@ -23,10 +23,19 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+data class RankPromotion(
+    val oldRank: Int,
+    val newRank: Int,
+    val timestamp: Long = System.currentTimeMillis()
+)
 
 class HabitViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -47,27 +56,35 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
     // Leaderboard & Fair Scoring state
     val leaderboardEntries: StateFlow<List<LeaderboardEntry>>
     val scoreBreakdown: StateFlow<com.example.data.ScoreBreakdown>
+    val overallDailyStreak: StateFlow<Pair<Int, Int>>
+
+    private val _pendingRankPromotion = MutableStateFlow<RankPromotion?>(null)
+    val pendingRankPromotion: StateFlow<RankPromotion?> = _pendingRankPromotion.asStateFlow()
+
+    fun clearRankPromotion() {
+        _pendingRankPromotion.value = null
+    }
 
     init {
         val database = AppDatabase.getDatabase(application)
-        repository = HabitRepository(database.habitDao())
+        repository = HabitRepository(database.habitDao(), database)
         milestoneService = StreakMilestoneService(database.streakMilestoneDao())
         firestoreRepository = FirestoreRepository()
         themePreferences = com.example.data.ThemePreferences(application)
         
-        habits = repository.allHabits.stateIn(
+        habits = repository.allHabits.distinctUntilChanged().stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
-        logs = repository.allLogs.stateIn(
+        logs = repository.allLogs.distinctUntilChanged().stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
-        milestones = milestoneService.allMilestones.stateIn(
+        milestones = milestoneService.allMilestones.distinctUntilChanged().stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
@@ -83,14 +100,50 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
 
         scoreBreakdown = combine(habits, logs, milestones) { hList, lList, mList ->
             com.example.data.ScoringEngine.calculateScore(hList, lList, mList)
-        }.stateIn(
+        }.flowOn(Dispatchers.Default).stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = com.example.data.ScoreBreakdown()
         )
 
+        overallDailyStreak = combine(habits, logs) { hList, lList ->
+            HabitRepository.calculateOverallDailyStreak(hList, lList)
+        }.flowOn(Dispatchers.Default).stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = Pair(0, 0)
+        )
+
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        _selectedDate.value = sdf.format(Calendar.getInstance().time)
+        val todayStr = sdf.format(Calendar.getInstance().time)
+        _selectedDate.value = todayStr
+
+        // Automatically recalculate habit streaks for today on app initialization
+        viewModelScope.launch {
+            repository.refreshAllHabitStreaks(todayStr)
+        }
+
+        var previousRank = -1
+        viewModelScope.launch {
+            leaderboardEntries.collect { entries ->
+                val uid = firestoreRepository.getCurrentUserId() ?: return@collect
+                val index = entries.indexOfFirst { it.userId == uid }
+                if (index != -1) {
+                    val currentRank = index + 1
+                    val currentScore = entries[index].score
+                    if (previousRank != -1 && currentRank < previousRank) {
+                        _pendingRankPromotion.value = RankPromotion(oldRank = previousRank, newRank = currentRank)
+                        com.example.util.NotificationHelper.showLeaderboardRankChangeNotification(
+                            getApplication<Application>(),
+                            previousRank,
+                            currentRank,
+                            currentScore
+                        )
+                    }
+                    previousRank = currentRank
+                }
+            }
+        }
 
         // Seed initial data if empty to show beautiful charts and engage the user immediately
         viewModelScope.launch {
@@ -98,15 +151,21 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                 val initialHabits = repository.allHabits.firstOrNull()
                 if (initialHabits.isNullOrEmpty()) {
                     val backup = firestoreRepository.restoreUserData()
-                    if (backup != null && backup.habits.isNotEmpty()) {
-                        repository.restoreData(backup.habits, backup.logs)
-                        milestoneService.restoreData(backup.milestones)
+                    if (backup != null) {
+                        if (backup.habits.isNotEmpty()) {
+                            repository.restoreData(backup.habits, backup.logs)
+                            milestoneService.restoreData(backup.milestones)
+                        }
+                        if (backup.avatarIndex in 1..9) {
+                            themePreferences.setAvatarIndex(backup.avatarIndex)
+                        }
                     } else {
                         milestoneService.seedMilestonesIfEmpty()
                     }
                 } else {
                     milestoneService.seedMilestonesIfEmpty()
                 }
+                repository.refreshAllHabitStreaks(todayStr)
             } catch (e: Exception) {
                 android.util.Log.e("HabitViewModel", "Failed to restore or seed data on launch", e)
                 try {
@@ -118,9 +177,10 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
-                repository.allHabits.collect { list ->
-                    milestoneService.checkAndUpdateMilestones(list)
-                }
+                combine(repository.allHabits, repository.allLogs) { list, logsList ->
+                    val overallPair = HabitRepository.calculateOverallDailyStreak(list, logsList)
+                    milestoneService.checkAndUpdateMilestones(list, overallPair.second)
+                }.collect {}
             } catch (e: Exception) {
                 android.util.Log.e("HabitViewModel", "Failed collecting habits for milestones", e)
             }
@@ -137,17 +197,34 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
             }
             .drop(1)
             .debounce(1000)
+            .flowOn(Dispatchers.IO)
             .collect { (h, l, m) ->
                 try {
                     if (firestoreRepository.getCurrentUserId() != null && h.isNotEmpty()) {
-                        firestoreRepository.backupUserData(h, l, m)
-                        val totalCompletions = l.size
-                        firestoreRepository.syncLeaderboard(h, l, m)
+                        val currentAvatar = themePreferences.selectedAvatarIndex.value
+                        firestoreRepository.backupUserData(h, l, m, currentAvatar)
+                        firestoreRepository.syncLeaderboard(h, l, m, currentAvatar)
                         android.util.Log.d("HabitViewModel", "Reactive auto-backup completed successfully!")
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("HabitViewModel", "Reactive auto-backup failed", e)
                 }
+            }
+        }
+    }
+
+    fun updateAvatarIndex(avatarIndex: Int) {
+        viewModelScope.launch {
+            try {
+                themePreferences.setAvatarIndex(avatarIndex)
+                firestoreRepository.updateUserAvatar(avatarIndex)
+                val h = repository.allHabits.firstOrNull() ?: emptyList()
+                val l = repository.allLogs.firstOrNull() ?: emptyList()
+                val m = milestoneService.allMilestones.firstOrNull() ?: emptyList()
+                firestoreRepository.backupUserData(h, l, m, avatarIndex)
+                firestoreRepository.syncLeaderboard(h, l, m, avatarIndex)
+            } catch (e: Exception) {
+                android.util.Log.e("HabitViewModel", "Failed to update user avatar", e)
             }
         }
     }
@@ -161,6 +238,9 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
         val today = sdf.format(Calendar.getInstance().time)
         if (_selectedDate.value != today) {
             _selectedDate.value = today
+        }
+        viewModelScope.launch {
+            repository.refreshAllHabitStreaks(today)
         }
     }
 
@@ -199,6 +279,8 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
     fun updateHabit(habit: Habit) {
         viewModelScope.launch {
             repository.updateHabit(habit)
+            // Always cancel existing alarms first to clear phantom times
+            NotificationReceiver.cancelNotification(getApplication<Application>(), habit.id)
             if (habit.isNotificationEnabled && habit.reminderTime != null) {
                 NotificationReceiver.scheduleNotification(
                     getApplication<Application>(),
@@ -207,15 +289,13 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                     habit.description.ifEmpty { "Keep going with your habit!" },
                     habit.reminderTime
                 )
-            } else {
-                NotificationReceiver.cancelNotification(getApplication<Application>(), habit.id)
             }
         }
     }
 
     fun toggleHabitCompletion(habitId: Int, dateStr: String) {
-        viewModelScope.launch {
-            repository.toggleHabitCompletion(habitId, dateStr)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.toggleHabitCompletion(habitId, dateStr, getApplication<Application>())
         }
     }
 
@@ -233,9 +313,26 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                     val currentHabits = repository.allHabits.firstOrNull()
                     if (currentHabits.isNullOrEmpty()) {
                         val backup = firestoreRepository.restoreUserData()
-                        if (backup != null && backup.habits.isNotEmpty()) {
-                            repository.restoreData(backup.habits, backup.logs)
-                            milestoneService.restoreData(backup.milestones)
+                        if (backup != null) {
+                            if (backup.habits.isNotEmpty()) {
+                                repository.restoreData(backup.habits, backup.logs)
+                                milestoneService.restoreData(backup.milestones)
+                                // Reschedule notifications for all restored habits
+                                backup.habits.forEach { habit ->
+                                    if (habit.isNotificationEnabled && !habit.reminderTime.isNullOrEmpty()) {
+                                        NotificationReceiver.scheduleNotification(
+                                            getApplication<Application>(),
+                                            habit.id,
+                                            habit.name,
+                                            habit.description.ifEmpty { "Keep going with your habit!" },
+                                            habit.reminderTime!!
+                                        )
+                                    }
+                                }
+                            }
+                            if (backup.avatarIndex in 1..9) {
+                                themePreferences.setAvatarIndex(backup.avatarIndex)
+                            }
                             android.util.Log.d("HabitViewModel", "Successfully auto-restored cloud backup for user!")
                         }
                     }

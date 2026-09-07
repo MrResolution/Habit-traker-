@@ -75,15 +75,24 @@ fun AuthScreen(viewModel: AuthViewModel, isRegistration: Boolean) {
                 .background(Color(0xFFF3F4F6))
         ) {
             // Hero Image Background (Top Half)
-            Image(
-                painter = painterResource(id = com.example.R.drawable.login_hero),
-                contentDescription = "Welcome Avatar",
-                contentScale = ContentScale.Crop,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.55f)
+                    .fillMaxHeight(0.45f)
+                    .background(Color(0xFF6E287E))
                     .align(Alignment.TopCenter)
-            )
+            ) {
+                Image(
+                    painter = painterResource(id = com.example.R.drawable.login_hero),
+                    contentDescription = "Welcome Avatar",
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxWidth(1.25f)
+                        .offset(y = 67.dp)
+                        .align(Alignment.TopCenter)
+                )
+            }
 
             // Bottom Sheet Card
             Surface(

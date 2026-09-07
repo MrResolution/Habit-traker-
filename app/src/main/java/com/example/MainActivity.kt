@@ -4,48 +4,40 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ui.HabitViewModel
-import com.example.ui.screens.MainDashboard
-import com.example.ui.theme.MyApplicationTheme
-
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import com.example.ui.AuthState
-import com.example.ui.AuthViewModel
-import com.example.ui.screens.AuthScreen
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ThemeMode
 import com.example.data.ThemePreferences
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-
-import com.example.ui.screens.OnboardingScreen
+import com.example.ui.AuthState
+import com.example.ui.AuthViewModel
+import com.example.ui.HabitViewModel
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.MainDashboard
 import com.example.ui.screens.OnboardingResult
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.theme.MyApplicationTheme
 import com.example.updater.UpdateDialog
 import com.example.updater.UpdateInfo
 import com.example.updater.UpdaterApi
-import com.example.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
@@ -57,20 +49,24 @@ class MainActivity : ComponentActivity() {
             var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
 
             LaunchedEffect(Unit) {
-                runCatching {
-                    val retrofit = Retrofit.Builder()
-                        .baseUrl("https://habit-tracker-8cb6b.web.app/")
-                        .addConverterFactory(MoshiConverterFactory.create())
-                        .build()
-                    val updaterApi = retrofit.create(UpdaterApi::class.java)
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val retrofit = Retrofit.Builder()
+                            .baseUrl("https://habit-tracker-8cb6b.web.app/")
+                            .addConverterFactory(MoshiConverterFactory.create())
+                            .build()
+                        val updaterApi = retrofit.create(UpdaterApi::class.java)
 
-                    val updateInfo = updaterApi.getUpdateInfo("https://habit-tracker-8cb6b.web.app/version.json")
-                    if (updateInfo.versionCode > BuildConfig.VERSION_CODE) {
-                        availableUpdate = updateInfo
+                        val updateInfo = updaterApi.getUpdateInfo("https://habit-tracker-8cb6b.web.app/version.json")
+                        if (updateInfo.versionCode > BuildConfig.VERSION_CODE) {
+                            availableUpdate = updateInfo
+                        }
                     }
+                    com.example.receiver.IncompleteHabitsReceiver.scheduleEveningReminder(this@MainActivity)
+                    com.example.receiver.LeaderboardReminderReceiver.scheduleWeeklyLeaderboardReminder(this@MainActivity)
                 }
             }
-            
+
             val darkTheme = when (currentThemeMode) {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -80,10 +76,10 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme(darkTheme = darkTheme) {
                 val authViewModel: AuthViewModel = viewModel()
                 val habitViewModel: HabitViewModel = viewModel()
-                
+
                 val authState by authViewModel.authState.collectAsState()
                 val isOnboardingComplete by themePreferences.isOnboardingComplete.collectAsState()
-                
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -101,7 +97,7 @@ class MainActivity : ComponentActivity() {
                         }
                         is AuthState.Authenticated -> {
                             val user = (authState as AuthState.Authenticated).user
-                            
+
                             var checkingOnboarding by remember { mutableStateOf(!isOnboardingComplete) }
                             val coroutineScope = rememberCoroutineScope()
 
@@ -124,12 +120,10 @@ class MainActivity : ComponentActivity() {
                                     initialDisplayName = user.displayName ?: "",
                                     isGoogleUser = isGoogleUser,
                                     onComplete = { result: OnboardingResult ->
-                                        // Save profile data
                                         themePreferences.setGender(result.gender)
                                         themePreferences.setProfession(result.profession)
                                         themePreferences.setAvatarIndex(result.avatarIndex)
-                                        
-                                        // Create selected habits
+
                                         result.selectedHabits.forEach { habitName ->
                                             habitViewModel.addHabit(
                                                 name = habitName,
@@ -141,7 +135,7 @@ class MainActivity : ComponentActivity() {
                                                 isNotificationEnabled = false
                                             )
                                         }
-                                        
+
                                         coroutineScope.launch {
                                             if (isGoogleUser && result.displayName.isNotBlank() && result.displayName != user.displayName) {
                                                 authViewModel.updateDisplayName(result.displayName)

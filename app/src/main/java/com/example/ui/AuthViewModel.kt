@@ -93,6 +93,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     _loginError.value = null
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e(TAG, "Registration failed", e)
                 _loginError.value = e.localizedMessage ?: "Registration failed"
             } finally {
@@ -117,6 +118,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     _loginError.value = null
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e(TAG, "Login failed", e)
                 _loginError.value = e.localizedMessage ?: "Login failed"
             } finally {
@@ -200,6 +202,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     _loginError.value = null
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.e(TAG, "Firebase auth with Google credential failed", e)
                 _loginError.value = e.localizedMessage ?: "Authentication with Google failed"
             }
@@ -240,6 +243,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 db.collection("leaderboard").document(user.uid).set(leaderboardData).await()
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to create user document", e)
         }
     }
@@ -300,6 +304,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             
             _authState.value = AuthState.Authenticated(user)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to update display name", e)
         }
     }

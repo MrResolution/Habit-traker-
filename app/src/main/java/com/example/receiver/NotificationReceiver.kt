@@ -41,17 +41,26 @@ class NotificationReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val db = AppDatabase.getDatabase(context)
-                    val repository = HabitRepository(db.habitDao())
+                    val repository = HabitRepository(db.habitDao(), db)
                     val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                    // Assume it's uncompleted and we toggle it to complete
-                    repository.toggleHabitCompletion(habitId, dateStr)
+                    val existingLogs = db.habitDao().getLogsForHabitSuspend(habitId)
+                    val isAlreadyCompleted = existingLogs.any { it.date == dateStr }
+                    // Only complete if not already completed today
+                    if (!isAlreadyCompleted) {
+                        repository.toggleHabitCompletion(habitId, dateStr, context)
+                    }
                     
-                    // Cancel this specific notification (we can just cancel all for simplicity)
-                    NotificationManagerCompat.from(context).cancel(habitId)
+                    try {
+                        NotificationManagerCompat.from(context).cancel(habitId)
+                    } catch (e: Exception) {
+                        android.util.Log.e("NotificationReceiver", "Error cancelling notification", e)
+                    }
 
                     // Refresh widgets to reflect the updated state
                     HabitProgressWidget().updateAll(context)
                     QuickCheckInWidget().updateAll(context)
+                } catch (e: Exception) {
+                    android.util.Log.e("NotificationReceiver", "Error marking habit done", e)
                 } finally {
                     pendingResult.finish()
                 }
@@ -63,7 +72,31 @@ class NotificationReceiver : BroadcastReceiver() {
         val habitDesc = intent.getStringExtra("habitDesc") ?: "Keep going with your daily goals!"
         val timeStr = intent.getStringExtra("timeStr")
 
-        showNotification(context, habitId, habitName, habitDesc)
+        if (action == "ACTION_SNOOZE" && habitId != -1) {
+            // Schedule a 15-minute snooze alarm
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            if (alarmManager != null) {
+                val snoozeIntent = Intent(context, NotificationReceiver::class.java).apply {
+                    putExtra("habitId", habitId)
+                    putExtra("habitName", habitName)
+                    putExtra("habitDesc", habitDesc)
+                    // Don't pass timeStr so the snoozed notification won't reschedule daily alarms
+                }
+                val requestCode = habitId * 1000 + 999
+                val pendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    requestCode,
+                    snoozeIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val triggerTime = System.currentTimeMillis() + 15 * 60 * 1000 // 15 minutes from now
+                scheduleZeroDelayAlarm(context, alarmManager, triggerTime, pendingIntent)
+            }
+            NotificationManagerCompat.from(context).cancel(habitId)
+            return
+        }
+
+        showNotification(context, habitId, habitName, habitDesc, timeStr)
         
         // Re-schedule the alarm for the next day since setExact is a one-shot alarm
         if (timeStr != null) {
@@ -72,9 +105,10 @@ class NotificationReceiver : BroadcastReceiver() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun showNotification(context: Context, habitId: Int, habitName: String, habitDesc: String) {
+    private fun showNotification(context: Context, habitId: Int, habitName: String, habitDesc: String, timeStr: String? = null) {
         val channelId = "habit_reminders_v2"
         val soundUri: Uri = Uri.parse("android.resource://" + context.packageName + "/" + R.raw.notification_sound)
+        val vibrationPattern = longArrayOf(0, 250, 250, 250)
         
         // Create Notification Channel on Android O+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -88,6 +122,9 @@ class NotificationReceiver : BroadcastReceiver() {
             val channel = NotificationChannel(channelId, name, importance).apply {
                 description = descriptionText
                 setSound(soundUri, audioAttributes)
+                enableVibration(true)
+                this.vibrationPattern = vibrationPattern
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
             val notificationManager: NotificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -112,24 +149,52 @@ class NotificationReceiver : BroadcastReceiver() {
         }
         val markDonePendingIntent = PendingIntent.getBroadcast(
             context,
-            habitId,
+            habitId * 1000 + 997,
             markDoneIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Action for "Snooze"
+        val snoozeIntent = Intent(context, NotificationReceiver::class.java).apply {
+            action = "ACTION_SNOOZE"
+            putExtra("habitId", habitId)
+            putExtra("habitName", habitName)
+            putExtra("habitDesc", habitDesc)
+            putExtra("timeStr", timeStr)
+        }
+        val snoozePendingIntent = PendingIntent.getBroadcast(
+            context,
+            habitId * 1000 + 998,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val largeIcon = android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.app_logo)
+
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setLargeIcon(largeIcon)
             .setContentTitle("Goal Reminder: $habitName")
             .setContentText(habitDesc)
             .setColor(android.graphics.Color.parseColor("#9D4EDD")) // Custom Color (Neon Purple)
             .setSound(soundUri)
+            .setVibrate(vibrationPattern)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pendingIntent)
             .addAction(android.R.drawable.ic_menu_edit, "Mark Done", markDonePendingIntent)
+            .addAction(android.R.drawable.ic_menu_recent_history, "Snooze", snoozePendingIntent)
             .setAutoCancel(true)
 
-        with(NotificationManagerCompat.from(context)) {
-            notify(habitId, builder.build())
+        try {
+            with(NotificationManagerCompat.from(context)) {
+                notify(habitId, builder.build())
+            }
+        } catch (e: SecurityException) {
+            android.util.Log.e("NotificationReceiver", "POST_NOTIFICATIONS permission missing or denied", e)
+        } catch (e: Exception) {
+            android.util.Log.e("NotificationReceiver", "Failed to post notification", e)
         }
     }
 
@@ -146,7 +211,7 @@ class NotificationReceiver : BroadcastReceiver() {
 
             val times = timeStr.split(",")
             times.forEachIndexed { index, time ->
-                val requestCode = habitId * 100 + index
+                val requestCode = habitId * 1000 + index
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,
                     requestCode,
@@ -165,35 +230,57 @@ class NotificationReceiver : BroadcastReceiver() {
                             set(Calendar.HOUR_OF_DAY, hour)
                             set(Calendar.MINUTE, minute)
                             set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
                             // If the time has already passed today, set it for tomorrow
                             if (timeInMillis <= System.currentTimeMillis()) {
                                 add(Calendar.DAY_OF_YEAR, 1)
                             }
                         }
 
-                        try {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                alarmManager.setExactAndAllowWhileIdle(
-                                    AlarmManager.RTC_WAKEUP,
-                                    calendar.timeInMillis,
-                                    pendingIntent
-                                )
-                            } else {
-                                alarmManager.setExact(
-                                    AlarmManager.RTC_WAKEUP,
-                                    calendar.timeInMillis,
-                                    pendingIntent
-                                )
-                            }
-                        } catch (e: SecurityException) {
-                            // Fallback if SCHEDULE_EXACT_ALARM is missing
-                            alarmManager.set(
-                                AlarmManager.RTC_WAKEUP,
-                                calendar.timeInMillis,
-                                pendingIntent
-                            )
-                        }
+                        val triggerTime = calendar.timeInMillis
+                        scheduleZeroDelayAlarm(context, alarmManager, triggerTime, pendingIntent)
                     }
+                }
+            }
+        }
+
+        private fun scheduleZeroDelayAlarm(
+            context: Context,
+            alarmManager: AlarmManager,
+            triggerTime: Long,
+            pendingIntent: PendingIntent
+        ) {
+            val canScheduleExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+
+            try {
+                if (canScheduleExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val launchIntent = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    }
+                    val showIntent = PendingIntent.getActivity(
+                        context,
+                        0,
+                        launchIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val clockInfo = AlarmManager.AlarmClockInfo(triggerTime, showIntent)
+                    alarmManager.setAlarmClock(clockInfo, pendingIntent)
+                } else if (canScheduleExact) {
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                }
+            } catch (e: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+                } else {
+                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
                 }
             }
         }
@@ -201,8 +288,8 @@ class NotificationReceiver : BroadcastReceiver() {
         fun cancelNotification(context: Context, habitId: Int) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val intent = Intent(context, NotificationReceiver::class.java)
-            for (index in 0..50) {
-                val requestCode = habitId * 100 + index
+            for (index in 0..999) {
+                val requestCode = habitId * 1000 + index
                 val pendingIntent = PendingIntent.getBroadcast(
                     context,
                     requestCode,

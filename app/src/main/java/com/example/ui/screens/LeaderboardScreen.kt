@@ -5,8 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -33,68 +35,259 @@ import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.StreakRose
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import androidx.compose.foundation.border
 import com.example.ui.components.SkeletonLeaderboardCard
-import com.example.ui.components.SkeletonPodiumSection
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+import com.example.ui.RankPromotion
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import coil.compose.SubcomposeAsyncImage
+
+@Composable
+fun ThreeDotsLoadingScreen(modifier: Modifier = Modifier) {
+    val infiniteTransition = rememberInfiniteTransition(label = "monochromeThreeDots")
+    val dotColor = MaterialTheme.colorScheme.onBackground
+
+    val dot1Alpha by infiniteTransition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dot1Alpha"
+    )
+
+    val dot2Alpha by infiniteTransition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 600, delayMillis = 200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dot2Alpha"
+    )
+
+    val dot3Alpha by infiniteTransition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 600, delayMillis = 400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dot3Alpha"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { alpha = dot1Alpha }
+                    .background(dotColor, CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { alpha = dot2Alpha }
+                    .background(dotColor, CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { alpha = dot3Alpha }
+                    .background(dotColor, CircleShape)
+            )
+        }
+    }
+}
+
+
+@Composable
+fun UserAvatar(
+    photoUrl: String,
+    displayName: String,
+    isCurrentUser: Boolean = false,
+    currentSelectedAvatarIndex: Int = 1,
+    size: Dp = 42.dp,
+    modifier: Modifier = Modifier
+) {
+    val parsedInt = photoUrl.toIntOrNull()
+    val avatarRes = remember(photoUrl, isCurrentUser, currentSelectedAvatarIndex, displayName) {
+        when {
+            isCurrentUser -> getAvatarDrawableRes(currentSelectedAvatarIndex)
+            parsedInt != null && parsedInt in 1..9 -> getAvatarDrawableRes(parsedInt)
+            else -> {
+                val seed = if (displayName.isNotEmpty()) displayName else "User"
+                val hash = kotlin.math.abs(seed.hashCode())
+                getAvatarDrawableRes((hash % 9) + 1)
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = avatarRes),
+            contentDescription = displayName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+fun getAvatarDrawableRes(index: Int): Int {
+    return when (index) {
+        1 -> com.example.R.drawable.av1
+        2 -> com.example.R.drawable.av2
+        3 -> com.example.R.drawable.av3
+        4 -> com.example.R.drawable.av4
+        5 -> com.example.R.drawable.av5
+        6 -> com.example.R.drawable.av6
+        7 -> com.example.R.drawable.av7
+        8 -> com.example.R.drawable.av8
+        9 -> com.example.R.drawable.av9
+        else -> com.example.R.drawable.av1
+    }
+}
 
 @Composable
 fun LeaderboardTab(
-    leaderboardEntries: List<LeaderboardEntry>,
-    isLoading: Boolean = false
+    leaderboardEntries: ImmutableListWrapper<LeaderboardEntry>,
+    isLoading: Boolean = false,
+    pendingRankPromotion: RankPromotion? = null,
+    currentSelectedAvatarIndex: Int = 1,
+    onPromotionAnimationComplete: () -> Unit = {}
 ) {
     val currentUserId = Firebase.auth.currentUser?.uid
     var selectedEntryForBreakdown by remember { mutableStateOf<LeaderboardEntry?>(null) }
+    val onListClick = remember { { entry: LeaderboardEntry -> selectedEntryForBreakdown = entry } }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        // Header
-        item {
-            Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEvents,
-                        contentDescription = "Leaderboard",
-                        tint = NeonPurple,
-                        modifier = Modifier.size(28.dp)
-                    )
+    val listState = rememberLazyListState()
+
+    val oldRank = pendingRankPromotion?.oldRank ?: 0
+    val newRank = pendingRankPromotion?.newRank ?: 0
+    val isPromotionValid = remember(pendingRankPromotion) {
+        pendingRankPromotion != null && oldRank > newRank && oldRank > 0 && newRank > 0
+    }
+
+    var isPromotionLoading by remember(pendingRankPromotion) { mutableStateOf(isPromotionValid) }
+    var isAnimatingPromotion by remember(pendingRankPromotion) { mutableStateOf(false) }
+    val animProgress = remember(pendingRankPromotion) { androidx.compose.animation.core.Animatable(0f) }
+
+    val density = LocalDensity.current
+    val itemHeightPx = with(density) { 82.dp.toPx() }
+
+    val effectiveLoading = isLoading || isPromotionLoading
+
+    LaunchedEffect(pendingRankPromotion) {
+        if (isPromotionValid) {
+            isPromotionLoading = true
+            // Enforce loading animation screen first
+            kotlinx.coroutines.delay(600)
+            isPromotionLoading = false
+
+            // Brief frame pause for layout settling
+            kotlinx.coroutines.delay(100)
+
+            isAnimatingPromotion = true
+            animProgress.snapTo(0f)
+
+            // Ultra-smooth glide animation
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1600, easing = FastOutSlowInEasing)
+            )
+
+            kotlinx.coroutines.delay(300)
+            isAnimatingPromotion = false
+            onPromotionAnimationComplete()
+        }
+    }
+
+    if (effectiveLoading) {
+        ThreeDotsLoadingScreen()
+    } else {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            // Header
+            item {
+                Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEvents,
+                            contentDescription = "Leaderboard",
+                            tint = NeonPurple,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = "Leaderboard",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Leaderboard",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "Fair Scoring • Tap any member to view detailed score breakdown",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Fair Scoring • Tap any member to view detailed score breakdown",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-        }
-
-        if (isLoading) {
-            item {
-                SkeletonPodiumSection()
-            }
-            items(4) {
-                SkeletonLeaderboardCard()
-            }
-        } else {
             // Top 3 Podium
             if (leaderboardEntries.size >= 3) {
                 item {
+                    val top3 = remember(leaderboardEntries, isAnimatingPromotion, animProgress.value) {
+                        val baseTop3 = leaderboardEntries.take(3).toMutableList()
+                        if (isPromotionValid && isAnimatingPromotion && animProgress.value < 0.85f) {
+                            if (oldRank <= 3 && newRank <= 3 && baseTop3.size >= oldRank) {
+                                val userEntry = baseTop3.removeAt(newRank - 1)
+                                baseTop3.add(oldRank - 1, userEntry)
+                            }
+                        }
+                        baseTop3
+                    }
+                    val onPodiumClick = remember { { entry: LeaderboardEntry -> selectedEntryForBreakdown = entry } }
                     PodiumSection(
-                        entries = leaderboardEntries.take(3),
+                        entries = top3,
                         currentUserId = currentUserId,
-                        onItemClick = { entry -> selectedEntryForBreakdown = entry }
+                        currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                        onItemClick = onPodiumClick
                     )
                 }
             }
@@ -148,11 +341,38 @@ fun LeaderboardTab(
                     items = leaderboardEntries,
                     key = { index, entry -> if (entry.userId.isNotEmpty()) entry.userId else index.toString() }
                 ) { index, entry ->
+                    val rank = index + 1
+                    val isUser = entry.userId == currentUserId
+
+                    var cardYOffsetPx = 0f
+                    var isUserCardPromoting = false
+                    var cardDisplayedRank = rank
+
+                    if (isPromotionValid && isAnimatingPromotion) {
+                        val progress = animProgress.value
+
+                        if (isUser) {
+                            isUserCardPromoting = true
+                            val deltaRanks = oldRank - newRank
+                            cardYOffsetPx = (1f - progress) * (deltaRanks * itemHeightPx)
+                            cardDisplayedRank = (oldRank - (oldRank - newRank) * progress).roundToInt().coerceIn(newRank, oldRank)
+                        } else if (rank in (newRank + 1)..oldRank) {
+                            cardYOffsetPx = (1f - progress) * (-1f * itemHeightPx)
+                            val prevRank = rank - 1
+                            cardDisplayedRank = (prevRank + (1 * progress)).roundToInt().coerceIn(prevRank, rank)
+                        }
+                    }
+
                     LeaderboardCard(
-                        rank = index + 1,
+                        rank = rank,
+                        overrideDisplayedRank = cardDisplayedRank,
                         entry = entry,
-                        isCurrentUser = entry.userId == currentUserId,
-                        onClick = { selectedEntryForBreakdown = entry }
+                        isCurrentUser = isUser,
+                        currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                        isPromoting = isUserCardPromoting,
+                        animProgress = animProgress.value,
+                        yOffsetPx = cardYOffsetPx,
+                        onClick = onListClick
                     )
                 }
             }
@@ -162,6 +382,8 @@ fun LeaderboardTab(
     if (selectedEntryForBreakdown != null) {
         ScoreBreakdownSheet(
             entry = selectedEntryForBreakdown!!,
+            currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+            isCurrentUser = selectedEntryForBreakdown!!.userId == currentUserId,
             onDismiss = { selectedEntryForBreakdown = null }
         )
     }
@@ -171,13 +393,16 @@ fun LeaderboardTab(
 fun PodiumSection(
     entries: List<LeaderboardEntry>,
     currentUserId: String?,
+    currentSelectedAvatarIndex: Int = 1,
     onItemClick: (LeaderboardEntry) -> Unit
 ) {
+    val isDark = isSystemInDarkTheme()
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
+        border = if (!isDark) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -193,9 +418,10 @@ fun PodiumSection(
                     rank = 2,
                     entry = entries[1],
                     height = 90.dp,
-                    color = Color(0xFFC0C0C0),
+                    color = if (isDark) Color(0xFFC0C0C0) else Color(0xFFA8A8A8),
                     isCurrentUser = entries[1].userId == currentUserId,
-                    onClick = { onItemClick(entries[1]) }
+                    currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                    onClick = onItemClick
                 )
             }
             // 1st place
@@ -203,9 +429,10 @@ fun PodiumSection(
                 rank = 1,
                 entry = entries[0],
                 height = 120.dp,
-                color = Color(0xFFFFD700),
+                color = if (isDark) Color(0xFFFFD700) else Color(0xFFE8C200),
                 isCurrentUser = entries[0].userId == currentUserId,
-                onClick = { onItemClick(entries[0]) }
+                currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                onClick = onItemClick
             )
             // 3rd place
             if (entries.size > 2) {
@@ -213,9 +440,10 @@ fun PodiumSection(
                     rank = 3,
                     entry = entries[2],
                     height = 70.dp,
-                    color = Color(0xFFCD7F32),
+                    color = if (isDark) Color(0xFFCD7F32) else Color(0xFFB5702C),
                     isCurrentUser = entries[2].userId == currentUserId,
-                    onClick = { onItemClick(entries[2]) }
+                    currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                    onClick = onItemClick
                 )
             }
         }
@@ -229,7 +457,8 @@ fun PodiumItem(
     height: androidx.compose.ui.unit.Dp,
     color: Color,
     isCurrentUser: Boolean,
-    onClick: () -> Unit = {}
+    currentSelectedAvatarIndex: Int = 1,
+    onClick: (LeaderboardEntry) -> Unit = {}
 ) {
     val medal = when (rank) {
         1 -> "🥇"
@@ -237,32 +466,21 @@ fun PodiumItem(
         3 -> "🥉"
         else -> ""
     }
-    val levelInfo = ScoringEngine.calculateLevelInfo(entry.score)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(100.dp)
-            .clickable { onClick() }
+            .clickable { onClick(entry) }
     ) {
         // Avatar
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isCurrentUser) Brush.linearGradient(listOf(NeonPurple, CyberTeal))
-                    else Brush.linearGradient(listOf(color.copy(alpha = 0.4f), color.copy(alpha = 0.2f)))
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = entry.displayName.take(1).uppercase(),
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = Color.White
-            )
-        }
+        UserAvatar(
+            photoUrl = entry.photoUrl,
+            displayName = entry.displayName,
+            isCurrentUser = isCurrentUser,
+            currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+            size = 48.dp
+        )
 
         Spacer(modifier = Modifier.height(4.dp))
 
@@ -280,21 +498,6 @@ fun PodiumItem(
             overflow = TextOverflow.Ellipsis
         )
 
-        // Level badge chip
-        Box(
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .background(NeonPurple.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 4.dp, vertical = 1.dp)
-        ) {
-            Text(
-                text = "Lvl ${levelInfo.level}",
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = NeonPurple
-            )
-        }
-
         Spacer(modifier = Modifier.height(4.dp))
 
         // Score pillar
@@ -305,7 +508,7 @@ fun PodiumItem(
                 .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(color, color.copy(alpha = 0.3f))
+                        colors = listOf(color, color.copy(alpha = 0.55f))
                     )
                 ),
             contentAlignment = Alignment.Center
@@ -330,33 +533,59 @@ fun PodiumItem(
 @Composable
 fun LeaderboardCard(
     rank: Int,
+    overrideDisplayedRank: Int = rank,
     entry: LeaderboardEntry,
     isCurrentUser: Boolean,
-    onClick: () -> Unit = {}
+    currentSelectedAvatarIndex: Int = 1,
+    isPromoting: Boolean = false,
+    animProgress: Float = 1f,
+    oldRank: Int = 0,
+    newRank: Int = 0,
+    yOffsetPx: Float = 0f,
+    onClick: (LeaderboardEntry) -> Unit = {}
 ) {
-    val rankColor = when (rank) {
+    val displayedRank = overrideDisplayedRank
+
+    val rankColor = when (displayedRank) {
         1 -> Color(0xFFFFD700)
         2 -> Color(0xFFC0C0C0)
         3 -> Color(0xFFCD7F32)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> if (isCurrentUser) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
     }
     
-    val rankTextColor = when (rank) {
-        1 -> Color(0xFFB8860B)
-        2 -> Color(0xFF757575)
-        3 -> Color(0xFFA0522D)
+    val rankTextColor = when {
+        displayedRank == 1 && !isCurrentUser -> Color(0xFFB8860B)
+        displayedRank == 2 && !isCurrentUser -> Color(0xFF757575)
+        displayedRank == 3 && !isCurrentUser -> Color(0xFFA0522D)
+        isCurrentUser -> Color.White
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val levelInfo = ScoringEngine.calculateLevelInfo(entry.score)
+
+    val borderModifier = if (isCurrentUser) {
+        Modifier.border(
+            width = 1.dp,
+            color = Color.White.copy(alpha = 0.35f),
+            shape = RoundedCornerShape(14.dp)
+        )
+    } else {
+        Modifier
+    }
 
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isCurrentUser) NeonPurple.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surface
+            containerColor = if (isCurrentUser) NeonPurple
+                             else MaterialTheme.colorScheme.surface
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .zIndex(if (isPromoting) 10f else 1f)
+            .graphicsLayer {
+                translationY = yOffsetPx
+            }
+            .then(borderModifier)
+            .clickable { onClick(entry) }
     ) {
         Row(
             modifier = Modifier
@@ -370,44 +599,30 @@ fun LeaderboardCard(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(
-                        if (rank <= 3) rankColor.copy(alpha = 0.2f)
+                        if (isCurrentUser) Color.White.copy(alpha = 0.25f)
+                        else if (displayedRank <= 3) rankColor.copy(alpha = 0.25f)
                         else MaterialTheme.colorScheme.surfaceVariant
                     ),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "#$rank",
+                    text = "#$displayedRank",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = if (rank <= 3) rankTextColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isCurrentUser) Color.White else if (displayedRank <= 3) rankTextColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             Spacer(modifier = Modifier.width(14.dp))
 
             // Avatar
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isCurrentUser) Brush.linearGradient(listOf(NeonPurple, CyberTeal))
-                        else Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = entry.displayName.take(1).uppercase(),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = if (isCurrentUser) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            UserAvatar(
+                photoUrl = entry.photoUrl,
+                displayName = entry.displayName,
+                isCurrentUser = isCurrentUser,
+                currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                size = 42.dp
+            )
 
             Spacer(modifier = Modifier.width(14.dp))
 
@@ -420,36 +635,10 @@ fun LeaderboardCard(
                         text = entry.displayName,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (isCurrentUser) Color.White else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Box(
-                        modifier = Modifier
-                            .background(NeonPurple.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "Lvl ${levelInfo.level}",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NeonPurple
-                        )
-                    }
-                    if (isCurrentUser) {
-                        Box(
-                            modifier = Modifier
-                                .background(NeonPurple, RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "YOU",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -464,13 +653,13 @@ fun LeaderboardCard(
                         Icon(
                             imageVector = Icons.Default.Whatshot,
                             contentDescription = "Streak",
-                            tint = StreakRose,
+                            tint = if (isCurrentUser) Color.White else StreakRose,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "${entry.currentStreak}d",
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isCurrentUser) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Row(
@@ -480,13 +669,13 @@ fun LeaderboardCard(
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = "Completions",
-                            tint = CyberTeal,
+                            tint = if (isCurrentUser) Color.White else CyberTeal,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = "${entry.totalCompletions}",
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isCurrentUser) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -497,7 +686,8 @@ fun LeaderboardCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .background(
-                        if (rank <= 3) rankColor.copy(alpha = 0.1f)
+                        if (isCurrentUser) Color.White.copy(alpha = 0.22f)
+                        else if (rank <= 3) rankColor.copy(alpha = 0.1f)
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
                         RoundedCornerShape(10.dp)
                     )
@@ -507,22 +697,26 @@ fun LeaderboardCard(
                     text = "${entry.score}",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = if (rank <= 3) rankTextColor else MaterialTheme.colorScheme.onSurface
+                    color = if (isCurrentUser) Color.White else if (rank <= 3) rankTextColor else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "pts",
                     fontSize = 9.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isCurrentUser) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
     }
 }
 
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScoreBreakdownSheet(
     entry: LeaderboardEntry,
+    currentSelectedAvatarIndex: Int = 1,
+    isCurrentUser: Boolean = false,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -539,20 +733,13 @@ fun ScoreBreakdownSheet(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // User avatar header
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(NeonPurple, CyberTeal))),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = entry.displayName.take(1).uppercase(),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 24.sp,
-                    color = Color.White
-                )
-            }
+            UserAvatar(
+                photoUrl = entry.photoUrl,
+                displayName = entry.displayName,
+                isCurrentUser = isCurrentUser,
+                currentSelectedAvatarIndex = currentSelectedAvatarIndex,
+                size = 64.dp
+            )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = entry.displayName,
