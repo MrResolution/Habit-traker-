@@ -1,24 +1,45 @@
+# Gradle & Build Files
 *.iml
-.gradle
-.kotlin
+.gradle/
+.kotlin/
+/build/
+app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# Local & Environment Configuration
+local.properties
 /local.properties
-/.idea/caches
-/.idea/libraries
+.env
+.env.local
+*.local
+
+# Android Studio / IntelliJ IDEA
+.idea/
+/.idea/caches/
+/.idea/libraries/
 /.idea/modules.xml
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
-.env
+
+# Keystore & Signing Secrets
 debug.keystore
 *.jks
+my-upload-key.jks
+new-release-key.jks
+
+# Firebase & Deployment Cache
 .firebase/
-.asw/
+
+# OS Specific
+.DS_Store
+Thumbs.db
+
+# AI Agent & Workspace Metadata
 .agents/
+.gemini/
+.asw/
 skills-lock.json
 metadata.json
