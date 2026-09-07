@@ -37,7 +37,7 @@ object ScoringEngine {
         // 1. Base Points: Daily = 10 * targetCount, Weekly = 30 * targetCount per completion
         var basePoints = 0
         val habitMap = habits.associateBy { it.id }
-        for (log in logs) {
+        for (log in logs.filter { it.isCompleted }) {
             val h = habitMap[log.habitId] ?: continue
             val pointsPerCompletion = if (h.frequency.equals("Weekly", ignoreCase = true)) 30 else 10
             basePoints += pointsPerCompletion * h.targetCount.coerceAtLeast(1)
@@ -106,13 +106,15 @@ object ScoringEngine {
             datesIn30Days.add(sdf.format(cal.time))
         }
 
-        val logsIn30Days = logs.filter { it.date in datesIn30Days }
+        val logsIn30Days = logs.filter { it.isCompleted && it.date in datesIn30Days }
         val actualCompletions = logsIn30Days.size
 
         // Expected completions in 30 days based on active habits
         var expectedCompletions = 0
+        val todayDate = try { sdf.parse(todayStr) } catch (e: Exception) { null }
+        val todayMs = todayDate?.time ?: System.currentTimeMillis()
         for (h in habits) {
-            val habitAgeDays = ((System.currentTimeMillis() - h.createdTimestamp) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(1)
+            val habitAgeDays = ((todayMs - h.createdTimestamp) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(1)
             if (h.frequency.equals("Weekly", ignoreCase = true)) {
                 val expectedWeeks = (habitAgeDays / 7).coerceIn(1, 4)
                 expectedCompletions += expectedWeeks * h.targetCount.coerceAtLeast(1)
@@ -150,7 +152,7 @@ object ScoringEngine {
             cal.add(Calendar.DAY_OF_YEAR, -i)
             val dStr = sdf.format(cal.time)
 
-            val completedHabitIdsOnDate = logs.filter { it.date == dStr && it.habitId in dailyHabitIds }.map { it.habitId }.toSet()
+            val completedHabitIdsOnDate = logs.filter { it.isCompleted && it.date == dStr && it.habitId in dailyHabitIds }.map { it.habitId }.toSet()
             if (completedHabitIdsOnDate.size == dailyHabitIds.size) {
                 perfectDays++
             }

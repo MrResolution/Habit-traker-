@@ -55,7 +55,7 @@ fun OnboardingScreen(
     // State
     var displayName by rememberSaveable { mutableStateOf(initialDisplayName) }
     var selectedProfession by rememberSaveable { mutableStateOf("") }
-    var selectedHabits by remember { mutableStateOf(setOf<String>()) }
+    var selectedHabits by rememberSaveable { mutableStateOf(setOf<String>()) }
     var avatarIndex by rememberSaveable { mutableStateOf(1) }
 
     // Progress: starts at 20% (account created), fills to 100%

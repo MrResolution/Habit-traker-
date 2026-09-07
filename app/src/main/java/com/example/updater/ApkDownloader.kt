@@ -19,6 +19,7 @@ sealed class DownloadState {
 class ApkDownloader(private val context: Context) {
 
     fun downloadApk(apkUrl: String, fileName: String = "update.apk"): Flow<DownloadState> = flow {
+        require(apkUrl.startsWith("https://")) { "APK download URL must use HTTPS" }
         emit(DownloadState.Downloading(0))
 
         val downloadsDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)

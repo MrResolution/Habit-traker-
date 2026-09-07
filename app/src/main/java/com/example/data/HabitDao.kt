@@ -14,6 +14,9 @@ interface HabitDao {
     @Query("SELECT * FROM habits ORDER BY createdTimestamp DESC")
     fun getAllHabits(): Flow<List<Habit>>
 
+    @Query("SELECT * FROM habits ORDER BY createdTimestamp DESC")
+    suspend fun getAllHabitsList(): List<Habit>
+
     @Query("SELECT * FROM habits WHERE id = :id")
     fun getHabitById(id: Int): Flow<Habit?>
 
@@ -35,6 +38,9 @@ interface HabitDao {
     // Log operations
     @Query("SELECT * FROM habit_logs ORDER BY date DESC, timestamp DESC")
     fun getAllLogs(): Flow<List<HabitLog>>
+
+    @Query("SELECT * FROM habit_logs ORDER BY date DESC, timestamp DESC")
+    suspend fun getAllLogsList(): List<HabitLog>
 
     @Query("SELECT * FROM habit_logs WHERE habitId = :habitId ORDER BY date DESC")
     fun getLogsForHabit(habitId: Int): Flow<List<HabitLog>>

@@ -27,6 +27,9 @@ interface StreakMilestoneDao {
     @Query("SELECT * FROM streak_milestones ORDER BY targetStreak ASC")
     fun getAllMilestones(): Flow<List<StreakMilestone>>
 
+    @Query("SELECT * FROM streak_milestones ORDER BY targetStreak ASC")
+    suspend fun getAllMilestonesList(): List<StreakMilestone>
+
     @Query("SELECT COUNT(*) FROM streak_milestones")
     suspend fun getMilestoneCount(): Int
 

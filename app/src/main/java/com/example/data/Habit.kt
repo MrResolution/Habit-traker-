@@ -26,7 +26,10 @@ data class Habit(
 @IgnoreExtraProperties
 @Entity(
     tableName = "habit_logs",
-    indices = [Index(value = ["habitId", "date"], unique = true)]
+    indices = [
+        Index(value = ["habitId", "date"], unique = true),
+        Index(value = ["date"])
+    ]
 )
 data class HabitLog(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,

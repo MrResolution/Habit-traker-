@@ -11,6 +11,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Firestore data classes matching the cloud schema.
@@ -53,6 +55,7 @@ data class CloudBackup(
     val habits: List<Habit> = emptyList(),
     val logs: List<HabitLog> = emptyList(),
     val milestones: List<StreakMilestone> = emptyList(),
+    val avatarIndex: Int = 1,
     val lastUpdated: Long = 0L
 )
 
@@ -93,6 +96,19 @@ class FirestoreRepository {
         awaitClose { listener.remove() }
     }
 
+    suspend fun updateUserAvatar(avatarIndex: Int) {
+        val uid = getCurrentUserId() ?: return
+        try {
+            val updates = hashMapOf<String, Any>("photoUrl" to avatarIndex.toString())
+            db.collection("users").document(uid).update(updates).await()
+            db.collection("leaderboard").document(uid).update(updates).await()
+            db.collection("users").document(uid).collection("data").document("backup")
+                .update("avatarIndex", avatarIndex).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update user avatar in Firestore", e)
+        }
+    }
+
     /**
      * Update the current user's leaderboard entry based on local habit data.
      * Called after toggling completions so the leaderboard stays up-to-date.
@@ -100,7 +116,8 @@ class FirestoreRepository {
     suspend fun syncLeaderboard(
         habits: List<Habit>,
         logs: List<HabitLog> = emptyList(),
-        milestones: List<StreakMilestone> = emptyList()
+        milestones: List<StreakMilestone> = emptyList(),
+        avatarIndex: Int = 1
     ) {
         val uid = getCurrentUserId() ?: return
         try {
@@ -110,14 +127,18 @@ class FirestoreRepository {
                 return
             }
             val displayName = userDoc.getString("displayName") ?: "Anonymous"
-            val photoUrl = userDoc.getString("photoUrl") ?: ""
+            val storedPhotoUrl = userDoc.getString("photoUrl") ?: ""
+            val photoUrl = if (storedPhotoUrl.toIntOrNull() != null) storedPhotoUrl else avatarIndex.toString()
 
-            val currentStreak = if (habits.isNotEmpty()) habits.maxOf { it.streak } else 0
-            val bestStreak = if (habits.isNotEmpty()) habits.maxOf { it.bestStreak } else 0
+            val (overallCurrentStreak, overallBestStreak) = HabitRepository.calculateOverallDailyStreak(habits, logs)
+            val currentStreak = if (habits.isNotEmpty()) overallCurrentStreak else 0
+            val bestStreak = if (habits.isNotEmpty()) maxOf(overallBestStreak, habits.maxOfOrNull { it.bestStreak } ?: 0) else 0
             val totalCompletions = logs.size
 
             // Use ScoringEngine for multi-dimensional fair scoring calculation
-            val breakdown = ScoringEngine.calculateScore(habits, logs, milestones)
+            val breakdown = withContext(Dispatchers.Default) {
+                ScoringEngine.calculateScore(habits, logs, milestones)
+            }
             val score = breakdown.totalScore
 
             val leaderboardData = hashMapOf(
@@ -151,6 +172,7 @@ class FirestoreRepository {
             )
             db.collection("users").document(uid).update(userUpdates).await()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to sync leaderboard", e)
         }
     }
@@ -166,21 +188,28 @@ class FirestoreRepository {
             db.collection("leaderboard").document(uid)
                 .update("displayName", newName).await()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to update display name", e)
         }
     }
 
     /**
-     * Backups all user state (habits, logs, milestones) to the cloud automatically.
+     * Backups all user state (habits, logs, milestones, avatarIndex) to the cloud automatically.
      */
-    suspend fun backupUserData(habits: List<Habit>, logs: List<HabitLog>, milestones: List<StreakMilestone>): Boolean {
+    suspend fun backupUserData(
+        habits: List<Habit>,
+        logs: List<HabitLog>,
+        milestones: List<StreakMilestone>,
+        avatarIndex: Int = 1
+    ): Boolean {
         val uid = getCurrentUserId() ?: return false
         return try {
-            val backup = CloudBackup(habits, logs, milestones, System.currentTimeMillis())
+            val backup = CloudBackup(habits, logs, milestones, avatarIndex, System.currentTimeMillis())
             db.collection("users").document(uid).collection("data").document("backup").set(backup).await()
             Log.d(TAG, "Successfully backed up user data")
             true
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to backup user data", e)
             false
         }
@@ -199,6 +228,7 @@ class FirestoreRepository {
                 null
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to restore user data", e)
             null
         }

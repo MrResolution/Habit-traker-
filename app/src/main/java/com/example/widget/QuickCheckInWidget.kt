@@ -71,7 +71,7 @@ private fun CheckInWidgetContent(snapshot: WidgetDataProvider.TodaySnapshot) {
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .clickable(actionStartActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName("com.aistudio.habittracker.uqmznx", "com.example.MainActivity").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))),
+                .clickable(actionStartActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName(androidx.glance.LocalContext.current.packageName, "com.example.MainActivity").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(

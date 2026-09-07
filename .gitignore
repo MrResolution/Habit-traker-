@@ -19,3 +19,6 @@ debug.keystore
 *.jks
 .firebase/
 .asw/
+.agents/
+skills-lock.json
+metadata.json

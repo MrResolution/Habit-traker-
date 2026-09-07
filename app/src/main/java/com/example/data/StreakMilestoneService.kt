@@ -55,13 +55,14 @@ class StreakMilestoneService(private val dao: StreakMilestoneDao) {
 
     /**
      * Iterates over all habits to evaluate and update milestones.
-     * Calculates if the highest bestStreak among habits qualifies for new milestone unlock.
+     * Calculates if the highest bestStreak among habits or overall streak qualifies for new milestone unlock.
      */
-    suspend fun checkAndUpdateMilestones(habits: List<Habit>) {
+    suspend fun checkAndUpdateMilestones(habits: List<Habit>, overallBestStreak: Int = 0) {
         if (habits.isEmpty()) return
 
-        val maxBestStreak = habits.maxOfOrNull { it.bestStreak } ?: 0
-        if (maxBestStreak <= 0) return
+        val maxHabitBestStreak = habits.maxOfOrNull { it.bestStreak } ?: 0
+        val effectiveBestStreak = maxOf(maxHabitBestStreak, overallBestStreak)
+        if (effectiveBestStreak <= 0) return
 
         val milestones = listOf(
             "starter_3" to 3,
@@ -73,7 +74,7 @@ class StreakMilestoneService(private val dao: StreakMilestoneDao) {
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
         for ((id, target) in milestones) {
-            if (maxBestStreak >= target) {
+            if (effectiveBestStreak >= target) {
                 val milestone = dao.getMilestoneById(id)
                 if (milestone != null && !milestone.isAchieved) {
                     val updated = milestone.copy(
