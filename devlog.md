@@ -1,104 +1,136 @@
-# Habit Tracker - Development Log
+# 📓 Habit Tracker - Development Log (DevLog)
 
-This document tracks the progress, recent updates, and future roadmap for the Habit Tracker application.
-
-## Recent Progress & Updates (September 2026)
-
-### 📳 Gestures, Clean Cards & Hardware Haptics Engine (v1.1.1)
-- **Clean Habit Settings Cards & Interactive Swipe Gestures**:
-  - **Header Cleanup:** Removed static red trash icon buttons from card headers in Habit Settings (`ManageTab`) for a clean, minimalist card aesthetic.
-  - **Swipe Left to Delete (`EndToStart`):** Wrapped habit cards in `SwipeToDismissBox` with a red background reveal ("Swipe to delete" + trash icon).
-  - **Name Typing Deletion Safeguard (`DeleteHabitDialog`):** Swiping left triggers a safety confirmation dialog requiring users to type the exact habit name to confirm deletion.
-  - **Pencil Icon Removal & Intuitive Reminder Editing:** Removed the edit pencil icon from the daily reminder line. Made the reminder time text row directly clickable and enabled **Swipe Right to Edit (`StartToEnd`)** with a teal action reveal banner to open the reminder time editor dialog.
-  - **Today View Card Streamlining:** Removed habit deletion options from cards in the Today section (`TodayTab`) so users can focus on daily completion without accidental deletions.
-- **Triple-Layer Hardware Haptics Engine (`rememberHapticTrigger`)**:
-  - **Multi-Layer Tactile Integration:** Built a unified haptics engine combining physical Android hardware motor vibration (`Vibrator` / `VibrationEffect` with `VIBRATE` permission), Android System View haptics (`isHapticFeedbackEnabled = true` + `KEYBOARD_TAP`), and Jetpack Compose `LocalHapticFeedback`.
-  - **Comprehensive Physical Feedback:** Applied tactile vibration across bottom navigation section switching (Today, Insights, Board, Settings), habit card swipe left/right gestures, reminder time clicks, theme mode selections, sound effect toggles, and dialog buttons.
-  - **Unobtrusive Tuning:** Explicitly disabled haptic feedback on Cancel buttons in reminder dialogs per user preference.
-
-### 🧮 Streak Engine & Scoreboard Calculation Fixes
-- **Multi-Day Inactivity Streak Freeze (`refreshAllHabitStreaks`)**: Fixed streak logic so when a user is inactive for multiple days, the streak is frozen and updates/resets to zero only when the habit is clicked or checked in.
-- **Profile Header Total Streak Accuracy**: Fixed an issue where checking off multiple habits in a single day artificially incremented the profile header day streak by multiple days. Standardized profile header streak to compute the maximum streak across habits instead of summing individual habit streaks.
-- **Screen Time Codebase Cleanup**: Deprecated legacy screen time metrics and UI components to optimize runtime performance.
-
-### 🏆 Leaderboard Polish & In-App Selected Avatars
-- **Smooth Rank Promotion Animation & Loading Screen**:
-  - **Fixed-Position Promotion Glide:** Added a smooth card translation animation when a user climbs leaderboard ranks after clearing daily habits.
-  - **Monochrome 3-Dot Loading Screen:** Enforced a full-screen, minimalist monochrome 3-dot loading transition prior to promotion animation to guarantee layout stability.
-  - **Clean Card Design:** Removed level badges and `PROMOTED!` highlights from public leaderboard cards; level title & progress are now reserved for the Score Breakdown bottom sheet.
-- **In-App Selected Avatar System & Cloud Sync**:
-  - **Leaderboard In-App Avatar Display:** Updated `PodiumItem`, `LeaderboardCard`, and `ScoreBreakdownSheet` to display in-app selected avatars (`av1` to `av9`), completely replacing external Google account profile pictures.
-  - **Cloud Avatar Persistence:** Added `avatarIndex` to `CloudBackup` and Firestore user/leaderboard documents so selected avatars seamlessly back up and restore across devices.
-- **Auth Screen Fox Hero Layout Fine-Tuning**:
-  - **Peekaboo Hero Avatar Tuning:** Fine-tuned the Login / Signup hero fox head in `AuthScreens.kt` with +25% scaling, custom Y-offset (`67dp`), and seamless purple background (`0xFF6E287E`) for a crisp peekaboo presentation over the login sheet.
-
-### 🚀 New Features & Enhancements
-- **Smart Notification System Overhaul**:
-  - **Centralized Notification Helper (`NotificationHelper.kt`):** Created a standardized notification manager for channel creation and posting logic, enforcing a strict **Zero-Emoji** clean text policy across all notifications.
-  - **"It's Do All!" Celebration Notification:** Automatically detects when a user completes 100% of their daily habits for the day and fires an achievement notification (*"It's Do All! Perfect Day Achieved: You completed all habits today"*).
-  - **Incomplete Activities Evening Reminder:** Implemented a daily 8:30 PM background receiver (`IncompleteHabitsReceiver`) via `AlarmManager` that evaluates remaining daily habits and lists uncompleted activity titles (*"Incomplete Activities Reminder: You have 2 habits remaining today..."*). Stays silent if all daily goals are finished.
-  - **Leaderboard Rank Shift & Weekly Standing Reminders:** Added real-time notification alerts when a user's position changes on the global leaderboard (*"Leaderboard Update: You climbed to rank #2..."*) and a weekly Sunday 5:00 PM summary (`LeaderboardReminderReceiver`).
-- **Zero-Delay Alarm Precision (`setAlarmClock`):** Replaced `setExactAndAllowWhileIdle()` with `AlarmManager.setAlarmClock()` across all notification receivers. Bypasses Android Doze mode, app standby buckets, and OEM battery saver batching to fire exact-time alarms (e.g., 4:33 PM) with zero delay. Reset `Calendar.MILLISECOND` to `0` for zero-offset minute boundary alignment.
-- **Notification Visual Polish:** Added `largeIcon` bitmap decoding (`app_logo`) and custom `ic_notification` small icons for rich system notification presentation.
-
-### 🐛 Bug Fixes & Code Audit (Agent Swarm Fix Suite)
-- **Critical Crash Prevention:**
-  - **Widget Package Names:** Replaced hardcoded package names in `HabitProgressWidget` & `QuickCheckInWidget` with dynamic `context.packageName` to fix `ActivityNotFoundException` widget tap crashes.
-  - **AppDatabase Race Condition:** Added double-checked locking to `AppDatabase.getDatabase` to prevent duplicate database instances under concurrent access.
-  - **Main Thread Network Operations:** Wrapped Retrofit updater initialization and `getUpdateInfo()` in `withContext(Dispatchers.IO)` in `MainActivity` to eliminate `NetworkOnMainThreadException`.
-  - **Room Database Schema Version:** Bumped Room database version from `4` to `5` in `AppDatabase` to accommodate the new `date` index on `habit_logs`, resolving startup `IllegalStateException` schema mismatch crashes.
-- **Data Integrity & Scoring Logic:**
-  - **ScoringEngine Filtering:** Filtered base points, consistency multiplier, and perfect day bonus by `isCompleted == true` to prevent uncompleted logs from inflating scores and streaks.
-  - **Transactional Cloud Restore:** Wrapped `HabitRepository.restoreData()` in `database.withTransaction` to prevent partial data wipes during interrupted cloud restores.
-  - **`lastCompletedDate` Regression:** Enforced strict date comparison in `toggleHabitCompletion` so checking in for a past date no longer regresses `lastCompletedDate` backward.
-  - **Weekly Habit Streaks:** Refactored weekly habit streak logic to evaluate 7-day window buckets and fixed `bestStreak` comparisons.
-- **Receivers & Lifecycle Robustness:**
-  - **FCM Token Caching:** Always cache FCM tokens in `SharedPreferences` regardless of sign-in state and used `SetOptions.merge()` for Firestore writes.
-  - **Snooze Alarm Reschedule:** Removed `timeStr` from snooze alarm intents to prevent snoozed notifications from triggering daily alarm recalculations.
-  - **PendingIntent Request Codes:** Widened request code offset scheme (`habitId * 1000`) and assigned dedicated offsets (`+997`, `+998`, `+999`) to prevent PendingIntent key collisions for Habit ID 0.
-  - **CancellationException Handling:** Added `if (e is CancellationException) throw e` to generic catch blocks across ViewModels and Repositories.
-  - **Rotation State Loss:** Changed `remember` to `rememberSaveable` in `OnboardingScreen` for starter habit selection.
-- **Security:**
-  - Enforced `https://` URL validation in `ApkDownloader` before enqueueing APK updates.
+A comprehensive record of architecture decisions, feature milestones, bug investigations, and technical changes for the **Habit Tracker** Android application.
 
 ---
 
-## Recent Progress & Updates (August 2026)
-
-### 🚀 New Features & Enhancements
-- **In-App Updates & Hosting:** Implemented a self-hosted in-app update feature. Set up Firebase Hosting to serve the live GitHub Release APK and `version.json`. Bumped version to `v1.1.0`.
-- **Onboarding Experience:** 
-  - Added a post-login onboarding flow tailored with profession and curated habit suggestions.
-  - Synchronized onboarding completion status with Firestore to ensure persistence across reinstalls.
-  - Removed the gender selection step for a more streamlined experience.
-- **Login Experience Redesign:** 
-  - Redesigned Auth UI utilizing a bottom sheet.
-  - Replaced 3D illustrations with custom flat vector, hand-drawn avatars matching the app's art style.
-  - Forced Light Mode exclusively for the login screen.
-- **Frequent Reminders:** Added the capability to receive frequent reminders for habits throughout the day.
-- **Notification Improvements:** 
-  - Improved custom notification layout and typography.
-  - Replaced the generic alarm icon with the app's launcher icon for better brand recognition.
-
-### 🐛 Bug Fixes & UI Polish
-- **Selected Cards UI Glitches:** Fixed grey shadow and double-border glitches on selected cards by replacing Material Card with a flat Row, removing elevation, and clipping ripple effects.
-- **Chart Rendering:** Fixed a chart overlap issue by making the Canvas padding density-aware.
-- **Notifications:** Resolved an issue with custom notification remote views that caused the app icon to appear squished in a collapsed state. Fixed unresolved reference to `custom_notification` in FCMService.
-- **Compose State:** Fixed a composable invocation error by hoisting `animateFloatAsState`.
-- **Input Validation:** Fixed an hour input validation glitch in the habit creation dialog.
-- **Text Fields:** Corrected indentation so `CustomTextField` is properly nested inside the Box scope.
+## 📑 Table of Contents
+1. [Active Sprint & Repository Hygiene (September 2026)](#active-sprint--repository-hygiene-september-2026)
+2. [Version 1.1.2 / 1.1.1 - Gestures, Haptics & Stability Overhaul](#version-112--111---gestures-haptics--stability-overhaul-september-2026)
+3. [Version 1.1.0 - In-App Updates, Auth Redesign & Onboarding](#version-110---in-app-updates-auth-redesign--onboarding-august-2026)
+4. [Technical Deep-Dives & Architecture Patterns](#technical-deep-dives--architecture-patterns)
+5. [Roadmap & Horizons](#roadmap--horizons)
 
 ---
 
-## 🗺️ Roadmap & Planned Features
+## Active Sprint & Repository Hygiene (September 2026)
 
-* **Consistency Map Interactivity:** Add a feature to long-press on the consistency map to reveal the specific date.
-* **Home Screen Widgets:** Implement Android widgets (checklist, consistency graph) for quick access and tracking.
-* **Smart Reward System (AI Automation):** 
-  - Animation for 100% completion (clickable to reveal a random reward).
-  - Use AI to identify and suggest the right type of rewards based on mapped habits.
-* **Intelligent Notifications:** Enhance the notification system to remind users of incomplete habit tasks during their peak screen time (utilizing screen time data).
-* **Extreme Commitment Feature:** Introduce a "commit" function where users sign up for a task with high stakes to feel the weight of not completing it.
-* **Leaderboard Expansion:** Allow users to tap on a peer's ID in the leaderboard to view their complete public stats.
-* **Punctuality Metric:** Build a system to measure and reward punctuality in habit completion.
-* **Score Math Upgrade:** Incorporate screen time metrics into the overall scoring algorithm.
+### Git Hygiene & Agent Metadata Decoupling
+- **Excluded AI Tooling from VCS**:
+  - Updated `.gitignore` to explicitly ignore `.agents/`, `.gemini/`, `.asw/`, `skills-lock.json`, and `metadata.json`.
+  - Removed local agent skill directories and metadata files from git index tracking (`git rm -r --cached`) so external AI assistance configurations never pollute production app repositories.
+- **Documentation Overhaul**:
+  - Rewrote [README.md](README.md) to showcase the full Jetpack Compose architecture, hardware haptics engine, exact alarm scheduling, and in-app avatar systems.
+  - Standardized [devlog.md](devlog.md) into an engineering-first development log.
+
+---
+
+## Version 1.1.2 / 1.1.1 - Gestures, Haptics & Stability Overhaul (September 2026)
+
+### 📳 Gestures & Card Interactivity
+- **Swipe-to-Delete with Confirmation Safeguard**:
+  - Cleaned up static red trash icon buttons from card headers in Habit Settings (`ManageTab`) for a minimal, modern card look.
+  - Implemented `SwipeToDismissBox` with **Swipe Left (`EndToStart`)** revealing a full-bleed red deletion banner.
+  - Bound deletion to `DeleteHabitDialog`, requiring users to manually type the exact habit name before confirming deletion, eliminating accidental data loss.
+- **Tap & Swipe-to-Edit Reminders**:
+  - Replaced small pencil edit icons with interactive row taps.
+  - Added **Swipe Right (`StartToEnd`)** with a teal action reveal banner to trigger the reminder time picker dialog instantly.
+- **Streamlined Today Tab**:
+  - Removed destructive options from cards in `TodayTab` so the daily view stays purely execution-focused.
+
+### ⚡ Triple-Layer Hardware Haptics Engine (`rememberHapticTrigger`)
+- **Multi-Level Tactile Synthesis**:
+  - Layer 1: Physical hardware motor vibration via `Vibrator` / `VibrationEffect` with fallback timings across SDK levels.
+  - Layer 2: Android System View haptics (`isHapticFeedbackEnabled = true` + `HapticFeedbackConstants.KEYBOARD_TAP`).
+  - Layer 3: Jetpack Compose `LocalHapticFeedback` for framework-native consistency.
+- **Interaction Mapping**:
+  - Navigation tab switches (Today, Insights, Board, Settings).
+  - Gesture thresholds (swipe left / right activations).
+  - Settings switches, sound effect toggles, and modal confirmations.
+  - Specifically excluded haptic vibrations on Cancel buttons in dialogs for optimal user ergonomics.
+
+### 🧮 Streak Engine & Leaderboard Calculations
+- **Multi-Day Inactivity Streak Freeze (`refreshAllHabitStreaks`)**:
+  - Resolved an issue where missed days continuously updated streaks in the background. Streaks are now frozen upon inactivity and reset to zero only when the habit is explicitly engaged with.
+- **Profile Header Day Streak Normalization**:
+  - Fixed an issue where checking multiple habits on a single calendar day multiplied the header day streak counter. Normalized header streaks to represent the maximum consecutive streak across all active habits.
+- **Screen Time Codebase Deprecation**:
+  - Stripped legacy background screen time tracking to conserve battery and eliminate unnecessary background polling.
+
+### 🏆 Leaderboard Polish & In-App Avatars
+- **Rank Promotion Animation**:
+  - Built a dynamic translation animation when a user climbs ranks after checking in habits.
+  - Introduced a full-screen monochrome 3-dot loading transition before promotion triggers to eliminate layout flicker.
+- **In-App Avatar System (`av1`–`av9`)**:
+  - Replaced third-party Google account profile pictures with local, themed avatars.
+  - Integrated `avatarIndex` into `CloudBackup` and Firestore documents for seamless cross-device synchronization.
+
+### ⏰ Zero-Delay Exact Alarm Engine
+- **Alarm Clock Precision (`setAlarmClock`)**:
+  - Migrated reminder alarms from `setExactAndAllowWhileIdle()` to `AlarmManager.setAlarmClock()`.
+  - Bypasses aggressive OEM background process killers, Android Doze mode, and app standby buckets to ensure zero-minute delay at scheduled check-in times.
+  - Zeroed out `Calendar.MILLISECOND` to avoid minute-boundary misalignment.
+- **Smart Notification Suite**:
+  - **"It's Do All!" Milestone**: Fires immediately when 100% of daily habits are checked off.
+  - **8:30 PM Incomplete Activities Reminder**: Evaluates remaining tasks at 8:30 PM and notifies the user of unfinished habits (silent if all tasks are complete).
+  - **Sunday 5:00 PM Standings**: Delivers a weekly performance and leaderboard summary.
+  - Enforced a strict **Zero-Emoji clean text policy** across all system notification channels.
+
+### 🐛 Critical Bug Fixes & Agent Swarm Audit
+- **Crash Prevention**:
+  - *Widget Navigation*: Replaced hardcoded package references with dynamic `context.packageName` in `HabitProgressWidget` and `QuickCheckInWidget` to resolve `ActivityNotFoundException`.
+  - *Database Concurrency*: Added double-checked locking to `AppDatabase.getDatabase` to prevent SQLite singleton race conditions under concurrent async coroutines.
+  - *Network on Main Thread*: Enforced `Dispatchers.IO` wrapping on Retrofit in-app update checks in `MainActivity`.
+  - *Room Schema Versioning*: Bumped database version to `5` with date index migrations on `habit_logs`.
+- **Data Integrity**:
+  - *Scoring Engine Validation*: Guarded base points and consistency multipliers with strict `isCompleted == true` checks to prevent uncompleted logs from generating points.
+  - *Atomic Cloud Restores*: Wrapped `HabitRepository.restoreData()` in `database.withTransaction` to eliminate partial data writes during network interruptions.
+  - *Coroutines Lifecycle*: Added explicit `CancellationException` rethrowing across all Repository and ViewModel coroutine catch blocks.
+
+---
+
+## Version 1.1.0 - In-App Updates, Auth Redesign & Onboarding (August 2026)
+
+### 🚀 Features & Infrastructure
+- **Self-Hosted In-App Updates**:
+  - Configured Firebase Hosting (`public/version.json`) linked to GitHub Release APKs.
+  - Implemented `ApkDownloader` with `DownloadManager` and `FileProvider` for seamless background downloads and installation prompts.
+- **Streamlined Onboarding Flow**:
+  - Introduced post-signup profession selection and tailored starter habits.
+  - Stored onboarding completion states in Firestore to avoid repeating onboarding after app reinstalls.
+- **Modern Auth Bottom Sheet**:
+  - Migrated authentication screens to a sleek bottom-sheet modal.
+  - Implemented custom hand-drawn vector fox illustrations with dedicated Light Mode auth styling.
+
+---
+
+## Technical Deep-Dives & Architecture Patterns
+
+### 1. ScoringEngine Algorithm
+The app computes habit points using a compound formula based on frequency and consistency:
+$$\text{Total Points} = \sum (\text{Base Points} \times \text{Consistency Multiplier}) + \text{Perfect Day Bonus}$$
+- **Base Points**: Awarded for every completed habit log (`isCompleted == true`).
+- **Consistency Multiplier**: Scales dynamically with active consecutive streak milestones (3-day, 7-day, 14-day, 30-day, 100-day thresholds).
+- **Perfect Day Bonus**: Flat score booster granted when 100% of habits scheduled for that day are logged.
+
+### 2. Dual-Layer Storage (Offline-First)
+```mermaid
+graph TD
+    UI[Jetpack Compose UI] --> VM[HabitViewModel]
+    VM --> Repo[HabitRepository]
+    Repo --> Room[(Local Room SQLite)]
+    Repo --> FS[(Cloud Firestore)]
+    Room --> Flow[Kotlin StateFlow]
+    Flow --> UI
+```
+- Reads are 100% local from Room SQLite, providing instant sub-millisecond rendering and offline capability.
+- Writes update Room immediately and fire an asynchronous sync worker to Firestore when network connectivity is available.
+
+---
+
+## Roadmap & Horizons
+
+- [ ] **Interactive Consistency Heatmap**: Long-press on past calendar dates to inspect completed habits and historical timestamps.
+- [ ] **Export & Import Engine**: JSON and CSV export/import for user-owned habit backup files.
+- [ ] **Dark Mode / Dynamic Color Palette**: Material You dynamic theming leveraging Android 12+ wallpaper colors.
+- [ ] **Smart AI Habit Milestones**: Tailored recommendations based on historical completion drop-off curves.
