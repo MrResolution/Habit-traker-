@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -75,6 +77,18 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import com.example.ui.components.AnimatedCheckmark
+import com.example.ui.components.ConfettiBurst
+import com.example.ui.components.FloatingLabel
+import com.example.ui.components.RingBurst
+import com.example.ui.components.RollingNumberText
+import com.example.ui.components.animatedCount
+import com.example.ui.components.pressScale
+import com.example.ui.components.staggeredEntrance
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -258,9 +272,10 @@ fun MainDashboard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
-                                val totalStreak = overallDailyStreak.first
+                                val totalStreak = animatedCount(overallDailyStreak.first)
+                                val displayedScore = animatedCount(scoreBreakdown.totalScore, durationMillis = 800)
                                 Text(
-                                    text = "$totalStreak Day Streak • ${scoreBreakdown.totalScore} pts",
+                                    text = "$totalStreak Day Streak • $displayedScore pts",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -269,13 +284,29 @@ fun MainDashboard(
                     }
                 },
                 actions = {
-                    if (activeTab == "today") {
-                        IconButton(
-                            onClick = {
-                                triggerHaptic(40L)
-                                showAddHabitDialog = true
-                            },
-                            modifier = Modifier.testTag("add_habit_top_bar_button")
+                    AnimatedVisibility(
+                        visible = activeTab == "today",
+                        enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)) + fadeIn(),
+                        exit = scaleOut(tween(120)) + fadeOut(tween(120))
+                    ) {
+                        val addInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .size(40.dp)
+                                .pressScale(addInteraction, pressedScale = 0.88f)
+                                .clip(CircleShape)
+                                .background(NeonPurple.copy(alpha = 0.16f))
+                                .clickable(
+                                    interactionSource = addInteraction,
+                                    indication = null,
+                                    role = Role.Button
+                                ) {
+                                    triggerHaptic(40L)
+                                    showAddHabitDialog = true
+                                }
+                                .testTag("add_habit_top_bar_button"),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
@@ -302,7 +333,7 @@ fun MainDashboard(
                         if (activeTab != "today") triggerHaptic(40L)
                         activeTab = "today"
                     },
-                    icon = { Icon(Icons.Default.Today, contentDescription = "Today") },
+                    icon = { BouncyNavIcon(Icons.Default.Today, "Today", selected = activeTab == "today") },
                     label = { Text("Today") },
                     modifier = Modifier.testTag("tab_today")
                 )
@@ -312,7 +343,7 @@ fun MainDashboard(
                         if (activeTab != "charts") triggerHaptic(40L)
                         activeTab = "charts"
                     },
-                    icon = { Icon(Icons.Default.BarChart, contentDescription = "Charts") },
+                    icon = { BouncyNavIcon(Icons.Default.BarChart, "Charts", selected = activeTab == "charts") },
                     label = { Text("Insights") },
                     modifier = Modifier.testTag("tab_charts")
                 )
@@ -322,7 +353,7 @@ fun MainDashboard(
                         if (activeTab != "leaderboard") triggerHaptic(40L)
                         activeTab = "leaderboard"
                     },
-                    icon = { Icon(Icons.Default.EmojiEvents, contentDescription = "Leaderboard") },
+                    icon = { BouncyNavIcon(Icons.Default.EmojiEvents, "Leaderboard", selected = activeTab == "leaderboard") },
                     label = { Text("Board") },
                     modifier = Modifier.testTag("tab_leaderboard")
                 )
@@ -332,7 +363,7 @@ fun MainDashboard(
                         if (activeTab != "manage") triggerHaptic(40L)
                         activeTab = "manage"
                     },
-                    icon = { Icon(Icons.Default.Settings, contentDescription = "Manage") },
+                    icon = { BouncyNavIcon(Icons.Default.Settings, "Manage", selected = activeTab == "manage") },
                     label = { Text("Settings") },
                     modifier = Modifier.testTag("tab_manage")
                 )
@@ -347,7 +378,21 @@ fun MainDashboard(
         ) {
             val isSoundEnabled by themePreferences.isSoundEnabled.collectAsState()
 
-            when (activeTab) {
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    // Slide toward the tab that was picked, with a quick cross-fade.
+                    val order = listOf("today", "charts", "leaderboard", "manage")
+                    val forward = order.indexOf(targetState) > order.indexOf(initialState)
+                    val distance = { width: Int -> (width * 0.08f).toInt() }
+                    (fadeIn(tween(220, delayMillis = 60)) +
+                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { w -> if (forward) distance(w) else -distance(w) }) togetherWith
+                        (fadeOut(tween(140)) +
+                            slideOutHorizontally(tween(200)) { w -> if (forward) -distance(w) else distance(w) })
+                },
+                label = "tabContent"
+            ) { tab ->
+            when (tab) {
                 "today" -> {
                     val onToggle = remember(viewModel, selectedDate) {
                         { habitId: Int -> viewModel.toggleHabitCompletion(habitId, selectedDate) }
@@ -404,6 +449,7 @@ fun MainDashboard(
                     )
                 }
             }
+            }
 
             if (showAddHabitDialog) {
                 val onDismiss = remember { { showAddHabitDialog = false } }
@@ -438,6 +484,28 @@ fun MainDashboard(
             }
         }
     }
+}
+
+/** Navigation icon that gives a small spring "hop" when its tab becomes selected. */
+@Composable
+fun BouncyNavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, contentDescription: String, selected: Boolean) {
+    val scale = remember { Animatable(1f) }
+    var wasSelected by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected && !wasSelected) {
+            scale.animateTo(1.22f, tween(110, easing = FastOutSlowInEasing))
+            scale.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
+        }
+        wasSelected = selected
+    }
+    Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }
+    )
 }
 
 @Composable
@@ -477,6 +545,27 @@ fun TodayTab(
     val completedCount = remember(habits, completedIds) { habits.count { completedIds.contains(it.id) } }
     val completionPercent = if (totalHabits > 0) (completedCount.toFloat() / totalHabits) else 0f
 
+    // Celebrate with confetti the moment the last habit of the day is checked off
+    // (not when the screen simply opens on an already-finished day).
+    var confettiTrigger by remember { mutableIntStateOf(0) }
+    var previousCompletedCount by remember(selectedDate) { mutableIntStateOf(completedCount) }
+    LaunchedEffect(completedCount, totalHabits) {
+        if (totalHabits > 0 && completedCount == totalHabits && previousCompletedCount < totalHabits) {
+            confettiTrigger++
+        }
+        previousCompletedCount = completedCount
+    }
+
+    // Cards slide in one after another only when the tab first appears, not while scrolling.
+    var playEntrance by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(900)
+        playEntrance = false
+    }
+
+    val friendlyDate = remember(selectedDate) { formatFriendlyDate(selectedDate) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -490,7 +579,8 @@ fun TodayTab(
                 completionPercent = completionPercent,
                 completedCount = completedCount,
                 totalHabits = totalHabits,
-                selectedDate = selectedDate
+                selectedDate = selectedDate,
+                modifier = Modifier.staggeredEntrance(index = 0, enabled = playEntrance)
             )
         }
 
@@ -515,7 +605,7 @@ fun TodayTab(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = selectedDate,
+                    text = friendlyDate,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -528,18 +618,50 @@ fun TodayTab(
                 EmptyStateCard(onAddClick = onAddClick)
             }
         } else {
-            items(habits, key = { it.id }) { habit ->
+            itemsIndexed(habits, key = { _, habit -> habit.id }) { index, habit ->
                 val isCompleted = completedIds.contains(habit.id)
                 val isAllCompletedAfterThis = completedCount + 1 == totalHabits && !isCompleted
-                HabitItemCard(
-                    habit = habit,
-                    isCompleted = isCompleted,
-                    onToggle = onToggle,
-                    isSoundEnabled = isSoundEnabled,
-                    isAllCompletedAfterThis = isAllCompletedAfterThis
-                )
+                Box(
+                    modifier = Modifier
+                        // Smoothly animates cards moving when a habit is added or removed.
+                        .animateItem()
+                        .staggeredEntrance(index = index + 1, enabled = playEntrance)
+                ) {
+                    HabitItemCard(
+                        habit = habit,
+                        isCompleted = isCompleted,
+                        onToggle = onToggle,
+                        isSoundEnabled = isSoundEnabled,
+                        isAllCompletedAfterThis = isAllCompletedAfterThis
+                    )
+                }
             }
         }
+    }
+
+    ConfettiBurst(
+        trigger = confettiTrigger,
+        colors = listOf(NeonPurple, CyberTeal, StreakRose, Color(0xFFFFC857), Color.White)
+    )
+    }
+}
+
+/** "Today · Mon, 14 Dec", "Yesterday · Sun, 13 Dec", or "Fri, 11 Dec" for other days. */
+fun formatFriendlyDate(dateStr: String): String {
+    return try {
+        val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val date = keyFormat.parse(dateStr) ?: return dateStr
+        val pretty = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(date)
+        val today = keyFormat.format(Date())
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        val yesterday = keyFormat.format(cal.time)
+        when (dateStr) {
+            today -> "Today · $pretty"
+            yesterday -> "Yesterday · $pretty"
+            else -> pretty
+        }
+    } catch (_: Exception) {
+        dateStr
     }
 }
 
@@ -605,7 +727,8 @@ fun HeaderSection(
     completionPercent: Float,
     completedCount: Int,
     totalHabits: Int,
-    selectedDate: String = ""
+    selectedDate: String = "",
+    modifier: Modifier = Modifier
 ) {
     val is100Percent = completionPercent >= 1.0f && totalHabits > 0
     val view = LocalView.current
@@ -697,7 +820,7 @@ fun HeaderSection(
         val dateKey = if (selectedDate.isNotEmpty()) {
             selectedDate
         } else {
-            SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         }
         val index = kotlin.math.abs(dateKey.hashCode()) % compliments.size
         compliments[index]
@@ -715,16 +838,21 @@ fun HeaderSection(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "HeaderColorAnimation")
-    val hueShift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "hueShift"
-    )
+    // The colour cycle is only visible while holding / after unlocking, so only run it then
+    // (an always-running infinite animation redraws the header every frame and drains battery).
+    val hueShift = if (isHolding || isUnlocked) {
+        val infiniteTransition = rememberInfiniteTransition(label = "HeaderColorAnimation")
+        val shift by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "hueShift"
+        )
+        shift
+    } else 0f
 
     val animColor1 = remember(hueShift) { Color.hsv(hueShift % 360f, 0.75f, 0.95f) }
     val animColor2 = remember(hueShift) { Color.hsv((hueShift + 120f) % 360f, 0.75f, 0.95f) }
@@ -755,7 +883,7 @@ fun HeaderSection(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(168.dp)
             .clip(RoundedCornerShape(24.dp))
@@ -1041,10 +1169,23 @@ fun EmptyStateCard(onAddClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        // Slow, gentle bob so the empty screen feels alive without being distracting.
+        val float = rememberInfiniteTransition(label = "emptyFloat")
+        val bob by float.animateFloat(
+            initialValue = -4f,
+            targetValue = 4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "emptyBob"
+        )
         Icon(
             imageVector = Icons.Default.TrackChanges,
             contentDescription = "No habits",
-            modifier = Modifier.size(72.dp),
+            modifier = Modifier
+                .size(72.dp)
+                .graphicsLayer { translationY = bob * density },
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
         )
         Spacer(modifier = Modifier.height(16.dp))
@@ -1172,6 +1313,49 @@ fun HabitItemCard(
         label = "streakTextColor"
     )
 
+    // Completion feedback fires only on a real change, never on first composition
+    // (e.g. when a completed card scrolls back into view).
+    var burstTrigger by remember { mutableIntStateOf(0) }
+    var previousCompleted by remember { mutableStateOf(isCompleted) }
+    LaunchedEffect(isCompleted) {
+        if (isCompleted && !previousCompleted) burstTrigger++
+        previousCompleted = isCompleted
+    }
+
+    val checkProgress by animateFloatAsState(
+        targetValue = if (isCompleted) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isCompleted) 260 else 120,
+            delayMillis = if (isCompleted) 60 else 0,
+            easing = FastOutSlowInEasing
+        ),
+        label = "checkDraw"
+    )
+    val uncheckedRingColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+    val checkboxRingColor by animateColorAsState(
+        targetValue = if (isCompleted) Color.White else uncheckedRingColor,
+        animationSpec = tween(durationMillis = 250),
+        label = "checkboxRing"
+    )
+    val pointsPerCompletion = (if (habit.frequency.equals("Weekly", ignoreCase = true)) 30 else 10) *
+        habit.targetCount.coerceAtLeast(1)
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val onCardToggle = {
+        if (!isCompleted) {
+            if (isAllCompletedAfterThis) {
+                soundManager.playTaskCompleteAll(isSoundEnabled)
+            } else {
+                soundManager.playTaskCheck(isSoundEnabled)
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        } else {
+            soundManager.playTaskUncheck(isSoundEnabled)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        onToggle(habit.id)
+    }
+
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -1183,7 +1367,17 @@ fun HabitItemCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(interactionSource)
             .background(brush = cardBackgroundBrush, shape = RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(20.dp))
+            // The whole card is the tap target, not just the small circle.
+            .toggleable(
+                value = isCompleted,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Checkbox,
+                onValueChange = { onCardToggle() }
+            )
             .testTag("habit_card_${habit.id}")
     ) {
         Row(
@@ -1192,41 +1386,44 @@ fun HabitItemCard(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Circle checkbox
+            // Circle checkbox with a self-drawing checkmark, a ring burst and floating points
             Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .graphicsLayer {
-                        scaleX = checkScale
-                        scaleY = checkScale
-                    }
-                    .clip(CircleShape)
-                    .background(animatedCheckboxBg)
-                    .clickable {
-                        if (!isCompleted) {
-                            if (isAllCompletedAfterThis) {
-                                soundManager.playTaskCompleteAll(isSoundEnabled)
-                            } else {
-                                soundManager.playTaskCheck(isSoundEnabled)
-                            }
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        } else {
-                            soundManager.playTaskUncheck(isSoundEnabled)
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        onToggle(habit.id)
-                    }
-                    .testTag("habit_checkbox_${habit.id}"),
+                modifier = Modifier.size(32.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (isCompleted) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = "Completed",
-                        tint = animatedCheckIconTint,
-                        modifier = Modifier.size(18.dp)
+                RingBurst(
+                    trigger = burstTrigger,
+                    color = Color.White,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .graphicsLayer {
+                            scaleX = checkScale
+                            scaleY = checkScale
+                        }
+                        .clip(CircleShape)
+                        .background(animatedCheckboxBg)
+                        .border(1.5.dp, checkboxRingColor, CircleShape)
+                        .testTag("habit_checkbox_${habit.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedCheckmark(
+                        progress = checkProgress,
+                        color = NeonPurple,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
+                FloatingLabel(
+                    trigger = burstTrigger,
+                    text = "+$pointsPerCompletion pts",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier
+                        .wrapContentSize(unbounded = true)
+                        .offset(y = (-26).dp)
+                )
             }
 
             Spacer(modifier = Modifier.width(16.dp))
@@ -1315,16 +1512,28 @@ fun HabitItemCard(
                     .background(animatedStreakBgColor, RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
+                val flameScale = remember { Animatable(1f) }
+                LaunchedEffect(burstTrigger) {
+                    if (burstTrigger > 0) {
+                        flameScale.animateTo(1.35f, tween(120))
+                        flameScale.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMediumLow))
+                    }
+                }
                 Icon(
                     imageVector = Icons.Default.Whatshot,
                     contentDescription = "Streak",
                     tint = if (isCompleted) Color.White else (if (habit.streak > 0) StreakRose else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            scaleX = flameScale.value
+                            scaleY = flameScale.value
+                        }
                 )
-                Text(
-                    text = "${habit.streak}d",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
+                RollingNumberText(
+                    value = habit.streak,
+                    suffix = "d",
+                    style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                     color = animatedStreakTextColor
                 )
             }
