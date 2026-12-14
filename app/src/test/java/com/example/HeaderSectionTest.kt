@@ -34,11 +34,11 @@ class HeaderSectionTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Consistency beats intensity.", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Consistency beats intensity", substring = true).assertIsDisplayed()
     }
 
     @Test
-    fun headerSection_changesQuoteToClickMe_whenProgressIs100Percent() {
+    fun headerSection_changesQuoteToHoldToCelebrate_whenProgressIs100Percent() {
         composeTestRule.setContent {
             MyApplicationTheme {
                 HeaderSection(
@@ -51,6 +51,6 @@ class HeaderSectionTest {
         }
 
         composeTestRule.onNodeWithTag("hold_me_dialog_badge").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Click me!", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Hold to celebrate", substring = true).assertIsDisplayed()
     }
 }

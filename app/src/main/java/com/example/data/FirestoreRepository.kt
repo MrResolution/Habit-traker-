@@ -70,6 +70,7 @@ class FirestoreRepository {
 
     companion object {
         private const val TAG = "FirestoreRepository"
+        private const val MAX_LEADERBOARD_SCORE = 100_000
     }
 
     fun getCurrentUserId(): String? = auth.currentUser?.uid
@@ -139,7 +140,8 @@ class FirestoreRepository {
             val breakdown = withContext(Dispatchers.Default) {
                 ScoringEngine.calculateScore(habits, logs, milestones)
             }
-            val score = breakdown.totalScore
+            // firestore.rules rejects scores above 100000; clamp so the sync never fails silently.
+            val score = breakdown.totalScore.coerceIn(0, MAX_LEADERBOARD_SCORE)
 
             val leaderboardData = hashMapOf(
                 "userId" to uid,

@@ -45,7 +45,7 @@ fun WeeklyTrendChart(
 
     // Process last 7 days completion rate
     val (weeklyRates, dayLabels) = remember(logs, habitCount) {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val cal = Calendar.getInstance()
         val rates = mutableListOf<Float>()
         val labels = mutableListOf<String>()
@@ -328,7 +328,7 @@ fun MonthlyHeatmapGrid(
     modifier: Modifier = Modifier
 ) {
     val days = remember {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, -27)
         val result = mutableListOf<String>()

@@ -11,6 +11,22 @@ enum class ThemeMode {
 }
 
 class ThemePreferences(context: Context) {
+
+    companion object {
+        @Volatile
+        private var INSTANCE: ThemePreferences? = null
+
+        /**
+         * Process-wide instance. Every screen and ViewModel must share one instance,
+         * otherwise their StateFlows diverge (e.g. an avatar restored from the cloud
+         * by the ViewModel would not show up in the UI until the app restarts).
+         */
+        fun getInstance(context: Context): ThemePreferences =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: ThemePreferences(context.applicationContext).also { INSTANCE = it }
+            }
+    }
+
     private val prefs = context.applicationContext.getSharedPreferences("theme_prefs", Context.MODE_PRIVATE)
 
     private val _themeMode = MutableStateFlow(
@@ -85,4 +101,9 @@ class ThemePreferences(context: Context) {
         }
         _isSoundEnabled.value = enabled
     }
+
+    // UID of the account that owns the habit data currently stored on this device.
+    var localDataOwnerUid: String?
+        get() = prefs.getString("local_data_owner_uid", null)
+        set(value) = prefs.edit { putString("local_data_owner_uid", value) }
 }
