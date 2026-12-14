@@ -12,8 +12,6 @@ import androidx.room.withTransaction
 
 class HabitRepository(private val habitDao: HabitDao, private val database: AppDatabase? = null) {
 
-    private val toggleMutex = Mutex()
-
     val allHabits: Flow<List<Habit>> = habitDao.getAllHabits()
     val allLogs: Flow<List<HabitLog>> = habitDao.getAllLogs()
 
@@ -28,8 +26,30 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
     }
 
     suspend fun deleteHabit(habit: Habit) {
-        habitDao.deleteLogsForHabit(habit.id)
-        habitDao.deleteHabit(habit)
+        if (database != null) {
+            database.withTransaction {
+                habitDao.deleteLogsForHabit(habit.id)
+                habitDao.deleteHabit(habit)
+            }
+        } else {
+            habitDao.deleteLogsForHabit(habit.id)
+            habitDao.deleteHabit(habit)
+        }
+    }
+
+    /** Wipes all local habits and logs (used when a different account signs in). */
+    suspend fun clearAllData() = withContext(Dispatchers.IO) {
+        toggleMutex.withLock {
+            if (database != null) {
+                database.withTransaction {
+                    habitDao.clearAllLogs()
+                    habitDao.clearAllHabits()
+                }
+            } else {
+                habitDao.clearAllLogs()
+                habitDao.clearAllHabits()
+            }
+        }
     }
 
     suspend fun restoreData(habits: List<Habit>, logs: List<HabitLog>) = withContext(Dispatchers.IO) {
@@ -63,9 +83,11 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
                 habitDao.insertLog(HabitLog(habitId = habitId, date = dateStr))
             }
     
-            // Recalculate streak and best streak
+            // Recalculate streak and best streak relative to the real current day,
+            // not the toggled date (which may be in the past).
             val updatedLogs = habitDao.getLogsForHabitSuspend(habitId)
-            val (currentStreak, bestStreak) = calculateStreaks(updatedLogs, dateStr, habit.frequency)
+            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+            val (currentStreak, bestStreak) = calculateStreaks(updatedLogs, todayStr, habit.frequency)
     
             val updatedHabit = habit.copy(
                 streak = currentStreak,
@@ -77,6 +99,7 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
                     updatedLogs.firstOrNull()?.date
                 }
             )
+            habitDao.updateHabit(updatedHabit)
             val wasCompleted = !isAlreadyCompleted
             if (wasCompleted && context != null) {
                 checkAndNotifyDoAll(context, dateStr)
@@ -123,6 +146,10 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
     }
 
     companion object {
+        // Shared across all repository instances (app, widgets, notification actions)
+        // so concurrent toggles from different entry points are serialized.
+        private val toggleMutex = Mutex()
+
         /**
          * Calculates the current streak and longest (best) streak based on list of logs.
          * Logs are expected to be ordered by date desc.

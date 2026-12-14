@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
-            val themePreferences = remember { ThemePreferences(context) }
+            val themePreferences = remember { ThemePreferences.getInstance(context) }
             val currentThemeMode by themePreferences.themeMode.collectAsState()
             val isSystemDark = isSystemInDarkTheme()
 
@@ -98,12 +98,18 @@ class MainActivity : ComponentActivity() {
                         is AuthState.Authenticated -> {
                             val user = (authState as AuthState.Authenticated).user
 
-                            var checkingOnboarding by remember { mutableStateOf(!isOnboardingComplete) }
+                            // Always wait for the account's local data to be prepared before showing
+                            // the dashboard, so a previous account's habits are never displayed.
+                            var checkingOnboarding by remember { mutableStateOf(true) }
                             val coroutineScope = rememberCoroutineScope()
 
                             LaunchedEffect(user.uid) {
-                                habitViewModel.checkAndRestoreFromCloud()
-                                if (!isOnboardingComplete) {
+                                val switchedAccount = habitViewModel.onUserSignedIn(user.uid)
+                                if (switchedAccount) {
+                                    // Onboarding state belonged to the previous account.
+                                    themePreferences.setOnboardingComplete(false)
+                                }
+                                if (!themePreferences.isOnboardingComplete.value) {
                                     val isCompleteInCloud = authViewModel.checkIsOnboardingComplete()
                                     if (isCompleteInCloud) {
                                         themePreferences.setOnboardingComplete(true)

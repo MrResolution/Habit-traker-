@@ -33,7 +33,7 @@ object WidgetDataProvider {
         val db = AppDatabase.getDatabase(context)
         val dao = db.habitDao()
 
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val todayStr = sdf.format(Calendar.getInstance().time)
 
         val habits = dao.getAllHabits().firstOrNull() ?: emptyList()
