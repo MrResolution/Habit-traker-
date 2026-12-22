@@ -36,6 +36,8 @@ data class LeaderboardEntry(
     val userId: String = "",
     val displayName: String = "",
     val photoUrl: String = "",
+    /** Encoded [AvatarConfig]; empty for users who haven't built a layered avatar. */
+    val avatar: String = "",
     val totalCompletions: Int = 0,
     val currentStreak: Int = 0,
     val bestStreak: Int = 0,
@@ -56,6 +58,7 @@ data class CloudBackup(
     val logs: List<HabitLog> = emptyList(),
     val milestones: List<StreakMilestone> = emptyList(),
     val avatarIndex: Int = 1,
+    val avatarConfig: String = "",
     val lastUpdated: Long = 0L
 )
 
@@ -97,14 +100,18 @@ class FirestoreRepository {
         awaitClose { listener.remove() }
     }
 
-    suspend fun updateUserAvatar(avatarIndex: Int) {
+    suspend fun updateUserAvatar(avatarIndex: Int, avatarConfig: String = "") {
         val uid = getCurrentUserId() ?: return
         try {
-            val updates = hashMapOf<String, Any>("photoUrl" to avatarIndex.toString())
+            // photoUrl keeps the legacy picture index so older app versions still show something.
+            val updates = hashMapOf<String, Any>(
+                "photoUrl" to avatarIndex.toString(),
+                "avatar" to avatarConfig
+            )
             db.collection("users").document(uid).update(updates).await()
             db.collection("leaderboard").document(uid).update(updates).await()
             db.collection("users").document(uid).collection("data").document("backup")
-                .update("avatarIndex", avatarIndex).await()
+                .update(mapOf("avatarIndex" to avatarIndex, "avatarConfig" to avatarConfig)).await()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update user avatar in Firestore", e)
         }
@@ -118,7 +125,8 @@ class FirestoreRepository {
         habits: List<Habit>,
         logs: List<HabitLog> = emptyList(),
         milestones: List<StreakMilestone> = emptyList(),
-        avatarIndex: Int = 1
+        avatarIndex: Int = 1,
+        avatarConfig: String = ""
     ) {
         val uid = getCurrentUserId() ?: return
         try {
@@ -147,6 +155,7 @@ class FirestoreRepository {
                 "userId" to uid,
                 "displayName" to displayName,
                 "photoUrl" to photoUrl,
+                "avatar" to avatarConfig,
                 "totalCompletions" to totalCompletions,
                 "currentStreak" to currentStreak,
                 "bestStreak" to bestStreak,
@@ -202,11 +211,12 @@ class FirestoreRepository {
         habits: List<Habit>,
         logs: List<HabitLog>,
         milestones: List<StreakMilestone>,
-        avatarIndex: Int = 1
+        avatarIndex: Int = 1,
+        avatarConfig: String = ""
     ): Boolean {
         val uid = getCurrentUserId() ?: return false
         return try {
-            val backup = CloudBackup(habits, logs, milestones, avatarIndex, System.currentTimeMillis())
+            val backup = CloudBackup(habits, logs, milestones, avatarIndex, avatarConfig, System.currentTimeMillis())
             db.collection("users").document(uid).collection("data").document("backup").set(backup).await()
             Log.d(TAG, "Successfully backed up user data")
             true

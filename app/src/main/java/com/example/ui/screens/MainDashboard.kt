@@ -160,6 +160,17 @@ fun MainDashboard(
     val isLoading by viewModel.isLoading.collectAsState()
     val pendingRankPromotion by viewModel.pendingRankPromotion.collectAsState()
     val avatarIndex by themePreferences.selectedAvatarIndex.collectAsState()
+    val avatarConfig by themePreferences.avatarConfig.collectAsState()
+
+    // The header avatar celebrates whenever a new completion is logged (not on first load).
+    var avatarCelebrateKey by remember { mutableIntStateOf(0) }
+    var lastLogCount by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(logs.size, isLoading) {
+        if (isLoading) return@LaunchedEffect
+        val previous = lastLogCount
+        if (previous != null && logs.size > previous) avatarCelebrateKey++
+        lastLogCount = logs.size
+    }
 
     val stableHabits = remember(habits) { ImmutableListWrapper(habits) }
     val stableLogs = remember(logs) { ImmutableListWrapper(logs) }
@@ -168,6 +179,7 @@ fun MainDashboard(
     var activeTab by rememberSaveable { mutableStateOf("today") } // "today", "charts", "leaderboard", "manage"
     var showAddHabitDialog by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
+    var showAvatarEditor by rememberSaveable { mutableStateOf(false) }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -212,32 +224,18 @@ fun MainDashboard(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        val avatarRes = when (avatarIndex) {
-                            1 -> com.example.R.drawable.av1
-                            2 -> com.example.R.drawable.av2
-                            3 -> com.example.R.drawable.av3
-                            4 -> com.example.R.drawable.av4
-                            5 -> com.example.R.drawable.av5
-                            6 -> com.example.R.drawable.av6
-                            7 -> com.example.R.drawable.av7
-                            8 -> com.example.R.drawable.av8
-                            9 -> com.example.R.drawable.av9
-                            else -> com.example.R.drawable.av1
-                        }
-
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(id = avatarRes),
+                        com.example.ui.avatar.AvatarView(
+                            encodedConfig = avatarConfig,
+                            legacyIndex = avatarIndex,
+                            size = 40.dp,
+                            celebrateKey = avatarCelebrateKey,
                             contentDescription = "User Avatar",
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .clickable {
-                                    triggerHaptic(40L)
-                                    showProfileSheet = true
-                                },
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            onClick = {
+                                triggerHaptic(40L)
+                                showProfileSheet = true
+                            }
                         )
-                        
+
                         Spacer(modifier = Modifier.width(12.dp))
                         
                         Column {
@@ -465,6 +463,18 @@ fun MainDashboard(
                 )
             }
 
+            if (showAvatarEditor) {
+                com.example.ui.avatar.AvatarEditorDialog(
+                    initial = com.example.data.AvatarConfig.decode(avatarConfig),
+                    onSave = { config ->
+                        viewModel.updateAvatarConfig(config)
+                        showAvatarEditor = false
+                        avatarCelebrateKey++
+                    },
+                    onDismiss = { showAvatarEditor = false }
+                )
+            }
+
             if (showProfileSheet) {
                 ModalBottomSheet(
                     onDismissRequest = { showProfileSheet = false }
@@ -473,6 +483,10 @@ fun MainDashboard(
                         themePreferences = themePreferences,
                         onAvatarSelected = { index ->
                             viewModel.updateAvatarIndex(index)
+                        },
+                        onCustomizeAvatar = {
+                            showProfileSheet = false
+                            showAvatarEditor = true
                         },
                         onLogout = {
                             showProfileSheet = false
@@ -2878,6 +2892,7 @@ fun CommitButton(
 fun ProfileMenuSheetContent(
     themePreferences: ThemePreferences,
     onAvatarSelected: (Int) -> Unit = {},
+    onCustomizeAvatar: () -> Unit = {},
     onLogout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2894,9 +2909,29 @@ fun ProfileMenuSheetContent(
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(24.dp))
+
+        val currentConfig by themePreferences.avatarConfig.collectAsState()
+        val currentIndexForHeader by themePreferences.selectedAvatarIndex.collectAsState()
+        com.example.ui.avatar.AvatarView(
+            encodedConfig = currentConfig,
+            legacyIndex = currentIndexForHeader,
+            size = 96.dp,
+            contentDescription = "Your avatar"
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(
+            onClick = onCustomizeAvatar,
+            colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
+            modifier = Modifier.testTag("customize_avatar_button")
+        ) {
+            Icon(Icons.Filled.Face, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Customize avatar", fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(24.dp))
         
         Text(
-            text = "Select your avatar",
+            text = "Or pick a classic avatar",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.Start)
@@ -2919,7 +2954,7 @@ fun ProfileMenuSheetContent(
                     for (col in 0..2) {
                         val index = row * 3 + col + 1
                         val resId = avatars[index - 1]
-                        val isSelected = currentAvatarIndex == index
+                        val isSelected = currentConfig.isEmpty() && currentAvatarIndex == index
                         Box(
                             modifier = Modifier
                                 .size(64.dp)
@@ -2928,6 +2963,7 @@ fun ProfileMenuSheetContent(
                                 .padding(if (isSelected) 4.dp else 0.dp)
                                 .clickable {
                                     themePreferences.setAvatarIndex(index)
+                                    themePreferences.setAvatarConfig("")
                                     onAvatarSelected(index)
                                 }
                         ) {

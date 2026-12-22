@@ -43,3 +43,8 @@ Thumbs.db
 .asw/
 skills-lock.json
 metadata.json
+
+# Agent mailbox conversations (local only)
+agent-mailbox/messages/
+agent-mailbox/state/
+avatar_art_staging/

@@ -53,6 +53,19 @@ class ThemePreferences(context: Context) {
         _selectedAvatarIndex.value = index
     }
 
+    // Layered avatar (encoded AvatarConfig). Empty = not customized yet: show the legacy picture.
+    private val _avatarConfig = MutableStateFlow(
+        prefs.getString("avatar_config", "") ?: ""
+    )
+    val avatarConfig: StateFlow<String> = _avatarConfig.asStateFlow()
+
+    fun setAvatarConfig(encoded: String) {
+        prefs.edit {
+            putString("avatar_config", encoded)
+        }
+        _avatarConfig.value = encoded
+    }
+
     // Onboarding
     private val _isOnboardingComplete = MutableStateFlow(
         prefs.getBoolean("onboarding_complete", false)

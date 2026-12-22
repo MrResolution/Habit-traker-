@@ -168,6 +168,9 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                         if (backup.avatarIndex in 1..9) {
                             themePreferences.setAvatarIndex(backup.avatarIndex)
                         }
+                        if (com.example.data.AvatarConfig.decode(backup.avatarConfig) != null) {
+                            themePreferences.setAvatarConfig(backup.avatarConfig)
+                        }
                     } else {
                         milestoneService.seedMilestonesIfEmpty()
                     }
@@ -213,8 +216,9 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                     // Never upload data that belongs to a different (previously signed-in) account.
                     if (uid != null && h.isNotEmpty() && themePreferences.localDataOwnerUid == uid) {
                         val currentAvatar = themePreferences.selectedAvatarIndex.value
-                        firestoreRepository.backupUserData(h, l, m, currentAvatar)
-                        firestoreRepository.syncLeaderboard(h, l, m, currentAvatar)
+                        val currentConfig = themePreferences.avatarConfig.value
+                        firestoreRepository.backupUserData(h, l, m, currentAvatar, currentConfig)
+                        firestoreRepository.syncLeaderboard(h, l, m, currentAvatar, currentConfig)
                         android.util.Log.d("HabitViewModel", "Reactive auto-backup completed successfully!")
                     }
                 } catch (e: Exception) {
@@ -235,15 +239,27 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateAvatarIndex(avatarIndex: Int) {
+        themePreferences.setAvatarIndex(avatarIndex)
+        pushAvatarToCloud()
+    }
+
+    /** Saves a layered avatar locally and syncs it to the user doc, backup and leaderboard. */
+    fun updateAvatarConfig(config: com.example.data.AvatarConfig) {
+        themePreferences.setAvatarConfig(config.encode())
+        pushAvatarToCloud()
+    }
+
+    private fun pushAvatarToCloud() {
         viewModelScope.launch {
             try {
-                themePreferences.setAvatarIndex(avatarIndex)
-                firestoreRepository.updateUserAvatar(avatarIndex)
+                val avatarIndex = themePreferences.selectedAvatarIndex.value
+                val avatarConfig = themePreferences.avatarConfig.value
+                firestoreRepository.updateUserAvatar(avatarIndex, avatarConfig)
                 val h = repository.allHabits.firstOrNull() ?: emptyList()
                 val l = repository.allLogs.firstOrNull() ?: emptyList()
                 val m = milestoneService.allMilestones.firstOrNull() ?: emptyList()
-                firestoreRepository.backupUserData(h, l, m, avatarIndex)
-                firestoreRepository.syncLeaderboard(h, l, m, avatarIndex)
+                firestoreRepository.backupUserData(h, l, m, avatarIndex, avatarConfig)
+                firestoreRepository.syncLeaderboard(h, l, m, avatarIndex, avatarConfig)
             } catch (e: Exception) {
                 android.util.Log.e("HabitViewModel", "Failed to update user avatar", e)
             }
@@ -350,6 +366,7 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                 repository.clearAllData()
                 milestoneService.restoreData(emptyList())
                 themePreferences.setAvatarIndex(1)
+                themePreferences.setAvatarConfig("")
                 switchedAccount = true
             }
             // Pre-existing installs have no owner recorded: adopt the signed-in account.
@@ -392,6 +409,9 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         if (backup.avatarIndex in 1..9) {
                             themePreferences.setAvatarIndex(backup.avatarIndex)
+                        }
+                        if (com.example.data.AvatarConfig.decode(backup.avatarConfig) != null) {
+                            themePreferences.setAvatarConfig(backup.avatarConfig)
                         }
                         android.util.Log.d("HabitViewModel", "Successfully auto-restored cloud backup for user!")
                     }

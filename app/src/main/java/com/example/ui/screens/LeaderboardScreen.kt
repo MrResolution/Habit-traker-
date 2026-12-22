@@ -130,35 +130,22 @@ fun UserAvatar(
     isCurrentUser: Boolean = false,
     currentSelectedAvatarIndex: Int = 1,
     size: Dp = 42.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    avatar: String = "",
+    animated: Boolean = true
 ) {
-    val parsedInt = photoUrl.toIntOrNull()
-    val avatarRes = remember(photoUrl, isCurrentUser, currentSelectedAvatarIndex, displayName) {
-        when {
-            isCurrentUser -> getAvatarDrawableRes(currentSelectedAvatarIndex)
-            parsedInt != null && parsedInt in 1..9 -> getAvatarDrawableRes(parsedInt)
-            else -> {
-                val seed = if (displayName.isNotEmpty()) displayName else "User"
-                val hash = kotlin.math.abs(seed.hashCode())
-                getAvatarDrawableRes((hash % 9) + 1)
-            }
-        }
-    }
-
-    Box(
+    // The signed-in user's own avatar comes from local prefs so edits show up instantly.
+    val prefs = com.example.data.ThemePreferences.getInstance(androidx.compose.ui.platform.LocalContext.current)
+    val myConfig by prefs.avatarConfig.collectAsState()
+    com.example.ui.avatar.AvatarView(
+        encodedConfig = if (isCurrentUser) myConfig else avatar,
+        legacyIndex = if (isCurrentUser) currentSelectedAvatarIndex else photoUrl.toIntOrNull(),
+        fallbackSeed = displayName,
+        size = size,
+        animated = animated,
+        contentDescription = displayName,
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = avatarRes),
-            contentDescription = displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
+    )
 }
 
 fun getAvatarDrawableRes(index: Int): Int {
@@ -479,7 +466,8 @@ fun PodiumItem(
             displayName = entry.displayName,
             isCurrentUser = isCurrentUser,
             currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-            size = 48.dp
+            size = 48.dp,
+            avatar = entry.avatar
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -621,7 +609,8 @@ fun LeaderboardCard(
                 displayName = entry.displayName,
                 isCurrentUser = isCurrentUser,
                 currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                size = 42.dp
+                size = 42.dp,
+                avatar = entry.avatar
             )
 
             Spacer(modifier = Modifier.width(14.dp))
@@ -738,7 +727,8 @@ fun ScoreBreakdownSheet(
                 displayName = entry.displayName,
                 isCurrentUser = isCurrentUser,
                 currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                size = 64.dp
+                size = 64.dp,
+                avatar = entry.avatar
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
