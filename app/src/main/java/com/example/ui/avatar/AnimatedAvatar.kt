@@ -41,8 +41,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.scale
 import com.example.data.AvatarCatalog
 import com.example.data.AvatarConfig
 import com.example.data.AvatarPalettes
@@ -53,21 +56,22 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Neck pivot from the art spec: (512, 720) on the 1024×1024 canvas. */
-private val NeckPivot = TransformOrigin(0.5f, 720f / 1024f)
+/** Base of the neck, where the head tilts, and the ears, where back hair hangs from. */
+private val NeckPivot = TransformOrigin(0.52f, 0.75f)
+private val HairPivot = TransformOrigin(0.52f, 0.41f)
 private val BottomCentre = TransformOrigin(0.5f, 1f)
 
 /**
  * Finds the avatar art layers installed under res/drawable-nodpi by name
- * (see docs/avatar-art-spec.md) and counts how many styles each part has.
+ * (see docs/avatar-art.md) and counts how many styles each part has.
  */
 object AvatarArt {
     @Volatile private var cachedCatalog: AvatarCatalog? = null
     private val idCache = HashMap<String, Int>()
 
     /**
-     * Decoded layers, shared by every avatar on screen. The source PNGs are 1024 px;
-     * they are decoded at 512 px (large avatars) or 256 px (thumbnails, lists).
+     * Decoded layers, shared by every avatar on screen: full size (640 px) for large
+     * avatars, smoothly scaled to 256 px for thumbnails and lists.
      */
     private val bitmaps = object : android.util.LruCache<Long, ImageBitmap>(40 * 1024 * 1024) {
         override fun sizeOf(key: Long, value: ImageBitmap) = value.width * value.height * 4
@@ -77,10 +81,10 @@ object AvatarArt {
         val key = (resId.toLong() shl 1) or (if (highRes) 1L else 0L)
         bitmaps.get(key)?.let { return it }
         val options = android.graphics.BitmapFactory.Options().apply {
-            inSampleSize = if (highRes) 2 else 4
             inScaled = false
         }
-        val decoded = android.graphics.BitmapFactory.decodeResource(context.resources, resId, options).asImageBitmap()
+        val full = android.graphics.BitmapFactory.decodeResource(context.resources, resId, options)
+        val decoded = (if (highRes) full else full.scale(LOW_RES_PX, LOW_RES_PX)).asImageBitmap()
         bitmaps.put(key, decoded)
         return decoded
     }
@@ -99,7 +103,6 @@ object AvatarArt {
             return n
         }
         AvatarCatalog(
-            bodies = count("avatar_body_"),
             heads = count("avatar_head_"),
             eyes = count("avatar_eyes_", "_open"),
             brows = count("avatar_brows_"),
@@ -107,37 +110,54 @@ object AvatarArt {
             hairs = count("avatar_hair_front_"),
             facialHairs = count("avatar_facial_hair_"),
             outfits = count("avatar_outfit_"),
+            headwears = count("avatar_headwear_"),
             accessories = count("avatar_accessory_")
         ).also { cachedCatalog = it }
     }
 
     /** Resource ids for each layer of [config]; 0 means "draw nothing". */
-    fun layers(context: Context, config: AvatarConfig): AvatarLayers {
+    fun layers(context: Context, requested: AvatarConfig): AvatarLayers {
+        val config = requested.fitTo(catalog(context))
+        val scarf = config.headwear == AvatarConfig.HEADWEAR_SCARF
+        // A headscarf covers the hair and the ears (earrings are accessories 3 and up).
+        val hair = if (scarf) 0 else config.hair
+        // Every hairstyle has a second version that fits under the cap and beanie.
+        val underHat = if (config.headwear > 0 && !scarf) "_hat" else ""
+        val accessory = if (scarf && config.accessory >= FIRST_EARRING) 0 else config.accessory
+        val headwear = optional(context, config.headwear) { "avatar_headwear_$it" }
         fun id(name: String) = resId(context, name)
-        fun optional(style: Int, name: (Int) -> String) = if (style > 0) id(name(style)) else 0
         val eyesOpen = id("avatar_eyes_${config.eyes}_open")
         val mouth = id("avatar_mouth_${config.mouth}")
         return AvatarLayers(
-            hairBack = optional(config.hair) { "avatar_hair_back_$it" },
-            body = id("avatar_body_${config.body}"),
+            hairBack = optional(context, hair) { "avatar_hair_back_$it$underHat" },
             outfit = id("avatar_outfit_${config.outfit}"),
+            outfitTrim = id("avatar_outfit_${config.outfit}_trim"),
             head = id("avatar_head_${config.head}"),
-            facialHair = optional(config.facialHair) { "avatar_facial_hair_$it" },
+            facialHair = optional(context, config.facialHair) { "avatar_facial_hair_$it" },
             mouth = mouth,
-            mouthBig = id("avatar_mouth_${config.mouth}_big").takeIf { it != 0 } ?: mouth,
+            mouthBig = id("avatar_mouth_big").takeIf { it != 0 } ?: mouth,
             eyesOpen = eyesOpen,
             eyesClosed = id("avatar_eyes_${config.eyes}_closed").takeIf { it != 0 } ?: eyesOpen,
             brows = id("avatar_brows_${config.brows}"),
-            hairFront = optional(config.hair) { "avatar_hair_front_$it" },
-            accessory = optional(config.accessory) { "avatar_accessory_$it" }
+            hairFront = optional(context, hair) { "avatar_hair_front_$it$underHat" },
+            hat = if (scarf) 0 else headwear,
+            scarf = if (scarf) headwear else 0,
+            accessory = optional(context, accessory) { "avatar_accessory_$it" }
         )
     }
+
+    private fun optional(context: Context, style: Int, name: (Int) -> String) =
+        if (style > 0) resId(context, name(style)) else 0
+
+    private const val FIRST_EARRING = 3
+    private const val LOW_RES_PX = 256
 }
 
 data class AvatarLayers(
-    val hairBack: Int, val body: Int, val outfit: Int, val head: Int, val facialHair: Int,
+    val hairBack: Int, val outfit: Int, val outfitTrim: Int, val head: Int, val facialHair: Int,
     val mouth: Int, val mouthBig: Int, val eyesOpen: Int, val eyesClosed: Int,
-    val brows: Int, val hairFront: Int, val accessory: Int
+    val brows: Int, val hairFront: Int, val hat: Int, val scarf: Int,
+    val accessory: Int
 )
 
 private fun Context.animationsDisabled(): Boolean =
@@ -261,10 +281,19 @@ fun LayeredAvatar(
         else -> Modifier
     }
 
+    // The head and everything on it bob and tilt around the base of the neck.
+    val headMotion = Modifier.fillMaxSize().graphicsLayer {
+        val t = phase.value
+        rotationZ = sin(t) * 2f
+        translationY = sin(t * 2) * size.height * 0.005f
+        transformOrigin = NeckPivot
+    }
+
     Box(
         modifier = modifier
             .clip(CircleShape)
             .background(background)
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier)
             .then(tapModifier)
     ) {
         Box(
@@ -272,36 +301,18 @@ fun LayeredAvatar(
                 .fillMaxSize()
                 .graphicsLayer {
                     val b = bounce.value
-                    translationY = -b * size.height * 0.07f
-                    scaleX = 1f + b * 0.03f
-                    scaleY = 1f - b * 0.02f
+                    // Stretches up from the bottom edge so the shoulders never leave the circle.
+                    scaleX = 1f + b.coerceAtLeast(0f) * 0.03f
+                    scaleY = 1f + b.coerceAtLeast(0f) * 0.08f
                     transformOrigin = BottomCentre
                 }
         ) {
-            // Hair behind the head sways a beat after the head.
-            Layer(highRes, layers.hairBack, hair, Modifier.graphicsLayer {
-                val t = phase.value
-                rotationZ = sin(t - 0.7f) * 2.2f
-                translationY = sin(t * 2) * size.height * 0.004f
-                transformOrigin = NeckPivot
-            })
-            // Torso breathes from the bottom edge.
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                val breath = (sin(phase.value * 2) + 1f) / 2f
-                scaleY = 1f + breath * 0.018f
-                scaleX = 1f + breath * 0.008f
-                transformOrigin = BottomCentre
-            }) {
-                Layer(highRes, layers.body, skin)
-                Layer(highRes, layers.outfit, outfit)
-            }
-            // Head and everything on it bob and tilt around the neck.
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                val t = phase.value
-                rotationZ = sin(t) * 2.5f
-                translationY = sin(t * 2) * size.height * 0.006f
-                transformOrigin = NeckPivot
-            }) {
+            Box(headMotion) {
+                // Back hair hangs from ear height and sways a beat after the head.
+                Layer(highRes, layers.hairBack, hair, Modifier.graphicsLayer {
+                    rotationZ = -sin(phase.value - 0.7f) * 1.3f
+                    transformOrigin = HairPivot
+                })
                 Layer(highRes, layers.head, skin)
                 Layer(highRes, layers.facialHair, hair)
                 Layer(highRes, if (bigMouth) layers.mouthBig else layers.mouth, null)
@@ -310,7 +321,22 @@ fun LayeredAvatar(
                     translationY = -bounce.value * size.height * 0.012f
                 })
                 Layer(highRes, layers.hairFront, hair)
-                Layer(highRes, layers.accessory, null, contentDescription = contentDescription)
+                Layer(highRes, layers.hat, null)
+                Layer(highRes, layers.accessory, null)
+            }
+            // Clothes cover the base of the neck and breathe from the bottom edge.
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                val breath = (sin(phase.value * 2) + 1f) / 2f
+                scaleY = 1f + breath * 0.018f
+                scaleX = 1f + breath * 0.008f
+                transformOrigin = BottomCentre
+            }) {
+                Layer(highRes, layers.outfit, outfit)
+                Layer(highRes, layers.outfitTrim, null)
+            }
+            // A headscarf moves with the head but drapes over the clothes.
+            if (layers.scarf != 0) {
+                Box(headMotion) { Layer(highRes, layers.scarf, null) }
             }
         }
     }
@@ -321,15 +347,14 @@ private fun Layer(
     highRes: Boolean,
     resId: Int,
     tint: Color?,
-    modifier: Modifier = Modifier,
-    contentDescription: String? = null
+    modifier: Modifier = Modifier
 ) {
     if (resId == 0) return
     val context = LocalContext.current
     val bitmap = remember(resId, highRes) { AvatarArt.bitmap(context, resId, highRes) }
     Image(
         bitmap = bitmap,
-        contentDescription = contentDescription,
+        contentDescription = null,
         contentScale = ContentScale.Fit,
         colorFilter = tint?.let { ColorFilter.tint(it, BlendMode.Modulate) },
         modifier = modifier.fillMaxSize()

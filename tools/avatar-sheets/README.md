@@ -1,27 +1,23 @@
-# Avatar sprite sheets
+# Avatar part sheets
 
-Instead of one image generation per avatar part, Antigravity draws a few big
-sheets. Each sheet is a grid of 512×512 cells, and each cell is one layer's
-1024×1024 canvas at half size.
+`source/sheet1-5.webp` are the generated part sheets (3x3 parts each, on green). The
+prompts that made them are in `docs/avatar-sheet-prompts/`.
 
-| Sheet | Grid | Cells (reading order) |
-|---|---|---|
-| `hair.png` | 4×4 (2048×2048) | hair_front_1 … 10, hair_back_6, 7, 9 |
-| `face.png` | 3×3 (1536×1536) | facial_hair_1 … 4, mouth_5, mouth_5_big, mouth_6, mouth_6_big |
-| `outfits.png` | 3×3 (1536×1536) | outfit_1 … 8 |
-| `accessories.png` | 3×2 (1536×1024) | accessory_1 … 6 |
+Sheet 5 was drawn on top of a template of the app's real head, so its parts fit without any
+positioning. Use the same method for new hair, beards or hats: make the template with
+`make_fit_template.py`, have the parts drawn onto it, and add them to `FITTED` or `UNDER_HAT`.
 
-The layout lives in `sheets.py`.
+Rebuild the app's layers (needs numpy, scipy and Pillow):
 
 ```bash
-# 1. reference sheets for the artist (current layers on a faint head/body guide, on green)
-python3 -I tools/avatar-sheets/make_templates.py app/src/main/res/drawable-nodpi avatar_art_staging/sheets
-
-# 2. the artist saves hair.png / face.png / outfits.png / accessories.png into avatar_art_staging/sheets/
-
-# 3. cut them into layer files, snapped to each current layer's position
-python3 -I tools/avatar-sheets/slice_sheets.py avatar_art_staging/sheets app/src/main/res/drawable-nodpi avatar_art_staging/sliced
+python3 tools/avatar-sheets/build_layers.py app/src/main/res/drawable-nodpi
 ```
 
-Check `avatar_art_staging/sliced/`, then copy the files you like into
-`app/src/main/res/drawable-nodpi/`. A missing sheet or an empty cell keeps the current layer.
+Each entry in `PARTS` says which sheet cell a part comes from, its colours, and where and
+how large it sits on the head. Earrings and the filled sunglasses are drawn in code.
+
+Check the result by stacking the layers the way the app does (`hair`, `big`, `fit` or `rest`):
+
+```bash
+python3 tools/avatar-sheets/preview.py app/src/main/res/drawable-nodpi /tmp/preview.png fit
+```

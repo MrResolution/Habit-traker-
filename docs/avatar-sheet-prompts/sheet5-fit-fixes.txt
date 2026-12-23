@@ -1,0 +1,34 @@
+Edit the FIRST attached image. It is a 2048x2048 template with 9 identical bald heads in a 3x3 grid on a green background. Draw hair or a beard directly onto each head, so every part fits that head perfectly. The SECOND attached image shows the art style to match.
+
+KEEP THE TEMPLATE EXACTLY AS IT IS
+- Do not move, resize, rotate, redraw or recolour the heads, ears, necks, nose lines, white hats or the green background.
+- Every head stays in the same place, at the same size, facing left.
+- Only add the hair or beard listed below. Do NOT add eyes, eyebrows, clothes, earrings, glasses or anything else.
+
+STYLE
+- Flat vector illustration with crisp, clean edges, like the second image.
+- NO outlines, gradients, shading, highlights, texture or hair strand lines.
+- Every hair and beard shape is ONE solid flat colour: dark navy #28213F.
+
+FIT RULES (most important)
+- The hair sits tightly on the skull. No skin or green gap between the hair and the top or back of the head.
+- The whole ear stays visible and uncovered in every cell. Hair goes around and behind the ear and touches its edge, with no green gap between them.
+- Sideburns end in front of the ear and never cross it.
+- The eye area, nose and cheeks stay clear. The hairline sits high on the forehead, well above the nose line.
+- No loose strands, floating pieces or thin spikes. Each hairstyle is one connected shape.
+- Hair behind the neck touches the neck edge, with no green gap.
+- Leave a green margin around every head. Nothing touches or crosses into another cell.
+
+WHAT TO DRAW (left to right, top to bottom)
+1. Short neat crop: close to the skull, a short sideburn in front of the ear, a clean rounded nape that ends just below the ear, hugging the neck.
+2. Round afro: a big, even, cloud-like shape with soft bumps, going around the ear and ending behind the neck just below the ear.
+3. Side-swept fringe with a low ponytail: smooth hair swept to the left, pulled back behind the ear, with one wavy ponytail falling behind the neck.
+4. Curly quiff: big rounded curls on top leaning left, with short tidy sides that meet the top of the ear and the back of the head.
+5. High top bun: hair pulled back smoothly from a small centre parting, tucked behind the ear, with one round bun on top at the back. The whole bun stays inside the cell.
+6. Full beard with moustache, NO hair on the head: it starts as a narrow sideburn touching the front of the ear, follows the jaw exactly, covers the chin and joins the moustache under the nose. Leave a clean opening around the dark red mouth line, and keep that line visible.
+Heads 7 to 9 wear a plain white hat. Draw only the hair that shows BELOW the hat. It must look like it comes out from under the hat, touch the hat's lower edge, and never cover the hat.
+7. Short hair under the hat: a small sideburn in front of the ear and a short, neat nape behind it.
+8. Straight chin-length bob under the hat: falls behind the ear on the right and beside the far cheek on the left, with smooth outer sides and a straight cut at the bottom.
+9. Medium curly hair under the hat: soft round curls on both sides, starting narrow at the hat and getting fuller toward the jaw.
+
+FINAL CHECK: 9 heads in exactly their original positions, one hairstyle or beard on each, every ear fully visible, all hair in flat #28213F, plain #00FF00 background, no text, labels, grid lines or outlines.

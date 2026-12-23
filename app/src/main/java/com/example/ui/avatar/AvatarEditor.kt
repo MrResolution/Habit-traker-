@@ -1,10 +1,12 @@
 package com.example.ui.avatar
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -51,9 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.AvatarCatalog
 import com.example.data.AvatarConfig
 import com.example.data.AvatarPalettes
@@ -82,8 +84,8 @@ private val StyleParts = listOf(
     StylePart("Mouth", { it.mouths }, false, { it.mouth }, { c, v -> c.copy(mouth = v) }),
     StylePart("Beard", { it.facialHairs }, true, { it.facialHair }, { c, v -> c.copy(facialHair = v) }),
     StylePart("Outfit", { it.outfits }, false, { it.outfit }, { c, v -> c.copy(outfit = v) }),
-    StylePart("Extras", { it.accessories }, true, { it.accessory }, { c, v -> c.copy(accessory = v) }),
-    StylePart("Body", { it.bodies }, false, { it.body }, { c, v -> c.copy(body = v) })
+    StylePart("Headwear", { it.headwears }, true, { it.headwear }, { c, v -> c.copy(headwear = v) }),
+    StylePart("Extras", { it.accessories }, true, { it.accessory }, { c, v -> c.copy(accessory = v) })
 )
 
 private val ColorParts = listOf(
@@ -98,17 +100,22 @@ private val ColorParts = listOf(
  * thumbnails of every style, colour swatches, randomize, save and cancel.
  */
 @Composable
-fun AvatarEditorDialog(
+fun AvatarEditorScreen(
     initial: AvatarConfig?,
     onSave: (AvatarConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            AvatarEditorContent(initial = initial, onSave = onSave, onDismiss = onDismiss)
+    BackHandler(onBack = onDismiss)
+    // The surface fills the screen; its content stays clear of the status and navigation bars.
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        BoxWithConstraints(Modifier.safeDrawingPadding()) {
+            AvatarEditorContent(
+                initial = initial,
+                onSave = onSave,
+                onDismiss = onDismiss,
+                // Leave room for the options on short screens.
+                previewSize = if (maxHeight < 640.dp) 120.dp else 200.dp
+            )
         }
     }
 }
@@ -117,7 +124,8 @@ fun AvatarEditorDialog(
 fun AvatarEditorContent(
     initial: AvatarConfig?,
     onSave: (AvatarConfig) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    previewSize: Dp = 200.dp
 ) {
     val context = LocalContext.current
     val catalog = remember { AvatarArt.catalog(context) }
@@ -127,16 +135,13 @@ fun AvatarEditorContent(
         return
     }
 
-    var encoded by rememberSaveable { mutableStateOf((initial ?: AvatarConfig.random(catalog)).encode()) }
+    var encoded by rememberSaveable { mutableStateOf((initial?.fitTo(catalog) ?: AvatarConfig.random(catalog)).encode()) }
     val config = AvatarConfig.decode(encoded) ?: AvatarConfig()
     fun update(c: AvatarConfig) { encoded = c.encode() }
 
     var celebrate by remember { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val parts = remember(catalog) { StyleParts.filter { part ->
-        // Body only matters once there is more than one body to choose from.
-        part.count(catalog) > (if (part.label == "Body") 1 else 0)
-    } }
+    val parts = remember(catalog) { StyleParts.filter { it.count(catalog) > 0 } }
     val tabs = parts.map { it.label } + "Colours"
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
@@ -160,7 +165,7 @@ fun AvatarEditorContent(
         Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
             LayeredAvatar(
                 config = config,
-                modifier = Modifier.size(200.dp),
+                modifier = Modifier.size(previewSize),
                 celebrateKey = celebrate,
                 contentDescription = "Avatar preview"
             )

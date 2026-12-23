@@ -463,18 +463,6 @@ fun MainDashboard(
                 )
             }
 
-            if (showAvatarEditor) {
-                com.example.ui.avatar.AvatarEditorDialog(
-                    initial = com.example.data.AvatarConfig.decode(avatarConfig),
-                    onSave = { config ->
-                        viewModel.updateAvatarConfig(config)
-                        showAvatarEditor = false
-                        avatarCelebrateKey++
-                    },
-                    onDismiss = { showAvatarEditor = false }
-                )
-            }
-
             if (showProfileSheet) {
                 ModalBottomSheet(
                     onDismissRequest = { showProfileSheet = false }
@@ -497,6 +485,24 @@ fun MainDashboard(
                 }
             }
         }
+    }
+
+    // Drawn over the whole dashboard, in the app's own window: a full-screen Dialog is
+    // placed below the status bar on some phones, which pushes its buttons off the bottom.
+    AnimatedVisibility(
+        visible = showAvatarEditor,
+        enter = fadeIn(tween(200)) + slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 12 },
+        exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 12 }
+    ) {
+        com.example.ui.avatar.AvatarEditorScreen(
+            initial = com.example.data.AvatarConfig.decode(avatarConfig),
+            onSave = { config ->
+                viewModel.updateAvatarConfig(config)
+                showAvatarEditor = false
+                avatarCelebrateKey++
+            },
+            onDismiss = { showAvatarEditor = false }
+        )
     }
 }
 

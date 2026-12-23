@@ -1,0 +1,37 @@
+Create one square 2048x2048 sprite sheet with exactly 9 separate avatar parts for a "build your own avatar" app. Match the attached reference portraits' art style exactly, as if the parts were cut out of them. Use the references for style and proportions only: do not redraw finished portraits.
+
+STYLE
+- Flat vector illustration: solid colour shapes with crisp, clean edges.
+- NO outlines around shapes. No gradients, texture, highlights, glow, 3D or drop shadows.
+- Bold, simplified shapes: smooth curves mixed with a few sharp corners.
+- Everything is in the same three-quarter view, with the face turned toward the LEFT side of the image. Never front-facing, never mirrored.
+
+COLOURS (flat, use only these)
+- Skin #F47272, skin shadow #B53C3E
+- Hair, eyebrows, facial hair #28213F, one solid colour with no strand lines
+- Eyes #1C1C1E, nose and mouth lines #6B1420, teeth #FFFFFF
+- Clothes #257E7E, trim #EAA21E, secondary clothing colour #28213F
+- Cap #24426C, beanie and headscarf #B43C3C
+
+LAYOUT
+- An invisible grid of 3 columns x 3 rows: 9 equal square cells, one part centred in each.
+- Leave at least 10% empty background on every side of each part. Nothing touches or crosses into another cell.
+- Background: pure flat green #00FF00 everywhere, including inside every opening or hole.
+- NO text, numbers, labels, grid lines, borders, frames or background circles.
+
+PARTS (left to right, top to bottom)
+Parts 1 to 4 are BACK hair: one solid silhouette that sits behind the head and neck. No face, no face hole, no skin.
+1. Long loose waves ending at the shoulders, flaring outward.
+2. Straight chin-length bob with blunt, angled ends.
+3. Medium length, tied low, with two soft waves behind the neck on the right.
+4. Big voluminous round curls reaching the shoulders.
+Parts 5 to 9 have no face, no skin and no head hair.
+5. Full beard following the jaw from the ear to the chin, with a gap for the mouth.
+6. Thick, slightly angled moustache.
+7. Baseball cap with a long flat teal #257E7E brim pointing left.
+8. Beanie with a wide folded cuff in lighter red #BC4A4A and a small yellow #EAA21E label.
+9. Headscarf (hijab) covering the head, ears and neck and draping onto the shoulders, with an open green face hole.
+
+SCALE: everything is drawn at one identical scale and would fit exactly on Head A, the first head in the attached heads sheet.
+
+FINAL CHECK: exactly 9 parts in a 3x3 grid, in this order. No outlines, no labels, no finished portraits, one flat green background, everything facing left.
