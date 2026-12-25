@@ -30,8 +30,8 @@ const bump = (t, a, b) => t <= a || t >= b ? 0 : Math.sin(Math.PI * (t - a) / (b
 const key = K => t => { if (t <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (t < K[i][0]) return lerp(K[i - 1][1], K[i][1], smooth(prog(t, K[i - 1][0], K[i][0]))); return K[K.length - 1][1]; };
 
 // ---------------- timing ----------------
-const T = { palms: .5, rise: 1.25, peek: 3.35, shut: 3.85, peek2: 4.35, oh: 5.05, fall: 5.42, land: 5.76, smug: 6.25, end: 7.15 };
-const LEGS = [[.12, 1], [.5, 0], [7.4, 0], [7.88, 1]], HIGH = 100;
+const T = { palms: .5, rise: 1.25, peek: 3.35, shut: 3.85, peek2: 4.35, oh: 5.05, fall: 5.42, land: 5.76, smug: 6.4, end: 7.15 };
+const LEGS = [[.12, 1], [.5, 0], [7.4, 0], [7.88, 1]], HIGH = 78;
 const breath = t => Math.sin(TAU * (t - T.rise) / 2.05);                       // one slow breath, shared by the body, the bob and the rings
 const PIL = 0;
 const rot = ([x, y], a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
@@ -50,27 +50,27 @@ Object.assign(A, {
   // palms together, then paws on the knees; the fall throws them up
   thR: key([[.3, 200], [T.palms, 226], [1.25, 226], [1.75, 84], [T.oh + .1, 84], [T.fall + .06, -58], [T.land - .02, -66], [T.land + .16, 70], [T.end, 84], [7.6, 96]]),
   thL: key([[.3, 200], [T.palms, 226], [1.25, 226], [1.8, 84], [T.oh + .1, 84], [T.fall + .08, -58], [T.land - .02, -66], [T.land + .18, 70], [T.end, 84], [7.6, 96]]),
-  exR: key([[.3, 180], [T.palms, 126], [1.25, 126], [1.75, 206], [T.oh + .1, 206], [T.fall + .06, 262], [T.land, 262], [T.land + .16, 206], [T.end, 206], [7.6, 180]]),
-  exL: key([[.3, 180], [T.palms, 126], [1.25, 126], [1.8, 206], [T.oh + .1, 206], [T.fall + .08, 262], [T.land, 262], [T.land + .18, 206], [T.end, 206], [7.6, 180]]),
+  exR: key([[.3, 180], [T.palms, 126], [1.22, 126], [1.46, 200], [1.75, 206], [T.oh + .1, 206], [T.fall + .06, 262], [T.land, 262], [T.land + .16, 206], [T.end, 206], [7.6, 180]]),
+  exL: key([[.3, 180], [T.palms, 126], [1.22, 126], [1.48, 200], [1.8, 206], [T.oh + .1, 206], [T.fall + .08, 262], [T.land, 262], [T.land + .18, 206], [T.end, 206], [7.6, 180]]),
   eyR: key([[.3, 750], [T.palms, 770], [1.25, 770], [1.75, 738], [T.oh + .1, 738], [T.fall + .06, 628], [T.land, 620], [T.land + .16, 746], [T.end, 738], [7.6, 750]]),
   eyL: key([[.3, 750], [T.palms, 770], [1.25, 770], [1.8, 738], [T.oh + .1, 738], [T.fall + .08, 628], [T.land, 620], [T.land + .18, 746], [T.end, 738], [7.6, 750]]),
-  squash: t => key([[0, 0], [.35, .05], [.7, 0], [T.rise - .2, .05], [T.rise + .2, -.035], [2, 0], [T.oh, 0], [T.fall, -.05], [T.land - .03, -.075], [T.land + .05, .19], [T.land + .24, -.05], [T.land + .42, 0], [7.1, 0], [7.35, .045], [7.8, 0]])(t) - .016 * breath(t) * smooth(prog(t, 1.6, 2.2)) * (1 - smooth(prog(t, T.oh - .1, T.oh))) + .006 * Math.sin(TAU * t / DUR * 4),
+  squash: t => key([[0, 0], [.35, .05], [.7, 0], [T.rise - .2, .05], [T.rise + .2, -.035], [2, 0], [T.oh, 0], [T.fall, -.03], [T.land - .09, -.075], [T.land - .01, .2], [T.land + .16, -.05], [T.land + .36, 0], [7.1, 0], [7.35, .045], [7.8, 0]])(t) - .016 * breath(t) * smooth(prog(t, 1.6, 2.2)) * (1 - smooth(prog(t, T.oh - .1, T.oh))) + .006 * Math.sin(TAU * t / DUR * 4),
   headRot: t => rad(key([[.4, 0], [.75, 0], [T.peek, 0], [T.peek + .16, -5], [T.shut, -5], [T.shut + .14, 1], [T.peek2, 1], [T.peek2 + .2, 7], [T.oh, 7], [T.oh + .1, 0], [T.land + .4, 0], [T.smug + .2, -6], [T.end, -6], [7.7, 0]])(t) + 2.4 * Math.sin(TAU * (t - 1.6) / 2.05) * smooth(prog(t, 1.7, 2.2)) * (1 - smooth(prog(t, 3, T.peek)))),
-  headY: t => key([[.4, 0], [.72, 22], [1.1, 14], [1.6, 0], [T.oh, 0], [T.oh + .1, -14], [T.fall, -18], [T.land - .02, -26], [T.land + .07, 34], [T.land + .28, -8], [T.land + .45, 0]])(t) - 5 * breath(t - .12) * smooth(prog(t, 1.6, 2.2)) * (1 - smooth(prog(t, T.oh - .1, T.oh))),
+  headY: t => key([[.4, 0], [.72, 22], [1.1, 14], [1.6, 0], [T.oh, 0], [T.oh + .1, -2], [T.fall, -4], [T.land - .02, -26], [T.land + .07, 34], [T.land + .28, -8], [T.land + .45, 0]])(t) - 5 * breath(t - .12) * smooth(prog(t, 1.6, 2.2)) * (1 - smooth(prog(t, T.oh - .1, T.oh))),
   faceX: key([[T.peek, 0], [T.peek + .14, 20], [T.peek + .3, -10], [T.shut, -10], [T.shut + .12, 0], [T.peek2, 0], [T.peek2 + .2, -14], [T.oh - .05, -14], [T.oh + .08, 0], [T.smug, 0], [T.smug + .2, -14], [T.end, -14], [7.7, 0]]),
   faceY: key([[.4, 0], [.72, 14], [1.1, 10], [1.7, -8], [T.peek, -8], [T.shut + .1, -8], [T.oh, -4], [T.oh + .1, 20], [T.fall - .06, 20], [T.fall + .05, -18], [T.land, -14], [T.land + .08, 14], [T.land + .4, 0], [T.smug + .2, -8], [T.end, -6], [7.7, 0]]),
-  calm: key([[.45, 0], [.7, 1], [T.oh, 1], [T.oh + .1, 0], [T.smug - .15, 0], [T.smug, 1], [T.smug + .5, 1], [T.smug + .62, 0]]),
-  eye: key([[T.peek, 0], [T.peek + .1, .95], [T.shut, .95], [T.shut + .08, 0], [T.peek2, 0], [T.peek2 + .12, 1], [T.oh, 1], [T.oh + .08, 1.22], [T.land - .04, 1.22], [T.land + .03, 0], [T.land + .24, 0], [T.land + .32, 1], [T.smug - .12, 1], [T.smug - .02, 0], [T.smug + .48, 0], [T.smug + .6, .9], [T.end, .9], [T.end + .16, 0]]),
+  calm: key([[.45, 0], [.7, 1], [T.oh, 1], [T.oh + .1, 0], [T.smug - .15, 0], [T.smug, 1], [T.smug + .36, 1], [T.smug + .48, 0]]),
+  eye: key([[T.peek, 0], [T.peek + .1, .95], [T.shut, .95], [T.shut + .08, 0], [T.peek2, 0], [T.peek2 + .12, 1], [T.oh, 1], [T.oh + .08, 1.22], [T.land - .04, 1.22], [T.land + .03, 0], [T.land + .24, 0], [T.land + .32, 1], [T.smug - .12, 1], [T.smug - .02, 0], [T.smug + .34, 0], [T.smug + .46, .9], [T.end, .9], [T.end + .16, 0]]),
   wink: key([[T.peek - .1, 1], [T.oh - .02, 1], [T.oh + .06, 0], [T.smug + .2, 0], [T.smug + .3, 1], [7.5, 1], [7.7, 0]]),
   sqz: key([[T.land - .04, 0], [T.land, 1], [T.land + .24, 1], [T.land + .3, 0]]),
-  lid: key([[T.peek - .1, .6], [T.oh - .02, .6], [T.oh + .04, 0], [T.smug + .3, 0], [T.smug + .45, 1], [T.end, 1], [7.4, 0]]),
+  lid: key([[T.peek - .1, .9], [T.oh - .02, .9], [T.oh + .04, 0], [T.smug + .18, 0], [T.smug + .32, 1], [T.end, 1], [7.4, 0]]),
   brow: key([[.5, 0], [.9, 8], [T.oh, 8], [T.oh + .1, 26], [T.land - .02, 26], [T.land + .06, -4], [T.land + .4, 12], [T.smug, 6], [7.6, 0]]),
-  cock: key([[T.peek, 0], [T.peek + .14, 1], [T.shut, 1], [T.shut + .12, 0], [T.peek2, 0], [T.peek2 + .14, 1], [T.oh, 1], [T.oh + .1, 0], [T.smug + .45, 0], [T.smug + .6, 1.1], [T.end, 1.1], [7.5, 0]]),
+  cock: key([[T.peek, 0], [T.peek + .14, 1], [T.shut, 1], [T.shut + .12, 0], [T.peek2, 0], [T.peek2 + .14, 1], [T.oh, 1], [T.oh + .1, 0], [T.smug + .32, 0], [T.smug + .46, 1.1], [T.end, 1.1], [7.5, 0]]),
   open: key([[T.peek2 + .1, 0], [T.peek2 + .3, .32], [T.oh, .32], [T.oh + .1, .55], [T.fall, .6], [T.fall + .12, 1], [T.land - .02, 1], [T.land + .05, .25], [T.land + .3, 0]]),
   mw: key([[.4, 68], [.75, 42], [T.peek2, 42], [T.peek2 + .2, 62], [T.oh, 62], [T.oh + .1, 26], [T.fall, 30], [T.fall + .12, 46], [T.land, 46], [T.land + .3, 34], [T.smug + .4, 40], [T.smug + .6, 60], [7.6, 68]]),
   smile: key([[.4, 1], [.75, .75], [T.peek2, .75], [T.peek2 + .2, 1.25], [T.oh, 1.2], [T.oh + .1, 0], [T.land, -.2], [T.land + .4, -.1], [T.smug, .5], [T.smug + .5, 1.2], [7.6, 1]]),
   puff: key([[T.land - .02, 0], [T.land + .06, .5], [T.land + .3, 0]]),
-  tail: t => .12 * Math.sin(TAU * t / DUR * 4) + .16 * breath(t - .3) * smooth(prog(t, 1.4, 2)) * (1 - smooth(prog(t, T.oh, T.fall))) + key([[T.oh, 0], [T.fall, .15], [T.land - .02, .55], [T.land + .1, -.4], [T.land + .5, .1], [7.6, 0]])(t),
+  tail: t => .12 * Math.sin(TAU * t / DUR * 4) + .08 * breath(t - .3) * smooth(prog(t, 1.4, 2)) * (1 - smooth(prog(t, T.oh, T.fall))) + key([[T.oh, 0], [T.fall, .3], [T.land - .02, .12], [T.land + .1, -.15], [T.land + .5, -.12], [7.1, -.12], [7.6, 0]])(t),
   blush: key([[T.peek2, 0], [T.peek2 + .3, .5], [T.oh, .4], [T.land + .3, .85], [T.end, .6], [7.8, 0]]),
 });
 const quiver = t => 0;
@@ -141,11 +141,12 @@ function bib(p) {                            // jagged chest tuft; it rides up a
 function chinShadow(p) { const hs = headPt(p, 0, 176), rx = 178; ctx.save(); ctx.translate(hs[0], hs[1]); ctx.rotate(p.head.r * .5); ell(0, -62, rx, 92); ctx.fillStyle = 'rgba(122,40,34,.27)'; ctx.fill(); ctx.restore(); }
 function toes(x, y, k = 1) { ctx.strokeStyle = C.sockDark; ctx.lineWidth = 6; ctx.lineCap = 'round'; for (const d of [-15, 15]) { ctx.beginPath(); ctx.moveTo(x + d, y - 2); ctx.quadraticCurveTo(x + d * 1.25, y + 8, x + d * 1.05, y + 21); ctx.stroke(); } }
 function body(p) {
-  const b = p.belly;
+  const b = p.belly; p.E = { 1: armPose(p, 1), [-1]: armPose(p, -1) };
   for (const s of [-1, 1]) {                 // haunch + hind foot
-    const k = clamp(p.lot, 0, 1.1), st = s > 0 ? p.stR : p.stL, sq = p.squash * 60, fk = 1 - smooth(k * 2.4); ctx.save(); ctx.translate(-s * 40 * clamp(p.flop), -st - 96 * p.flop);
-    if (fk > .01) { ctx.save(); ctx.translate(CX + s * 146, GROUND - 40); ctx.scale(fk, fk * (1 + st * .004)); ell(0, 0, 48, 28); ctx.fillStyle = C.sock; ctx.fill(); toes(s * 10, 3); ctx.restore(); }
-    ell(CX + s * lerp(116, 138, k), GROUND - lerp(142, 92, k) - p.hop * .25 + sq, lerp(82, 98, k) + sq * .4, lerp(104, 66, k) + p.hop * .3 - sq, s * lerp(-.16, .22, k)); ctx.fillStyle = C.fur; ctx.fill(); ctx.restore(); }
+    const k = clamp(p.lot, 0, 1.1), st = s > 0 ? p.stR : p.stL, sq = p.squash * 60; ctx.save(); ctx.translate(-s * 40 * clamp(p.flop), -st - 96 * p.flop);
+    if (k < .3) { footPath(p, s); ctx.fillStyle = C.sock; ctx.fill(); footToes(p, s); }
+    haunch(p, s, k, sq); ctx.fillStyle = C.fur; ctx.fill(); ctx.restore();
+    const g = smooth(prog(p.E[s].E[1], 690, 728)) * smooth(prog(p.E[s].f[1], .15, .75)) * smooth(k * 1.6); if (g > .01) { ell(CX + s * 150, GROUND - 152, 30 * g, 50 * g); ctx.fillStyle = C.furDark; ctx.fill(); } }   // flank behind a lowered arm: no background between wrist and waist
   ctx.save(); ctx.translate(CX, GROUND - p.hop); ctx.scale(p.sx, p.sy); ctx.translate(-CX, -GROUND);
   const O = bodyOutline(p); curve(O); ctx.fillStyle = C.fur; ctx.fill(); ctx.save(); curve(O); ctx.clip();
   for (const s of [-1, 1]) { ctx.globalAlpha = 1 - smooth(b * 2.2); ctx.fillStyle = C.furDark; ctx.beginPath(); ctx.moveTo(CX + s * 146, 706); ctx.quadraticCurveTo(CX + s * 142, 772, CX + s * 118, 806); ctx.quadraticCurveTo(CX + s * 108, 842, CX + s * 150, 850); ctx.lineTo(CX + s * 90, 880); ctx.lineTo(CX + s * 104, 780); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
@@ -160,17 +161,27 @@ function body(p) {
   bib(p);
   ctx.restore(); ctx.restore();
 }
+// the hind foot is one shape all the way: it lifts, turns to face us, and slides across under the other knee
+function foot(p, s) {
+  const k = clamp(p.lot, 0, 1.1), L = (a, b) => lerp(a, b, k), up = 16 * Math.sin(Math.PI * clamp(k)), N = [CX + s * L(126, -34), GROUND - 40 - up], F = [CX + s * L(166, -122), GROUND - L(40, 22) - up];
+  return { k, N, F, m: [(N[0] + F[0]) / 2, (N[1] + F[1]) / 2], h: Math.hypot(F[0] - N[0], F[1] - N[1]) / 2, a: Math.atan2(F[1] - N[1], F[0] - N[0]), r: L(28, 24) };
+}
+const haunch = (p, s, k, sq, dy = 0) => ell(CX + s * lerp(116, 138, k), GROUND - lerp(142, 92, k) - p.hop * .25 + sq - dy, lerp(82, 98, k) + sq * .4, lerp(104, 66, k) + p.hop * .3 - sq, s * lerp(-.16, .22, k));
+function footPath(p, s, dy = 0, g = 0) { const f = foot(p, s), q = smooth(f.k * 4), c = Math.cos(f.a), d = Math.sin(f.a); ctx.beginPath(); for (let i = 0; i < 64; i++) { const u = (i + .5) / 64 * TAU, x = Math.cos(u), y = Math.sin(u), X = lerp((f.h + f.r) * x, Math.sign(x) * f.h + f.r * x, q) + g * x, Y = (f.r + g) * y; ctx.lineTo(f.m[0] + X * c - Y * d, f.m[1] + X * d + Y * c + dy); } ctx.closePath(); }
+function footToes(p, s) { const f = foot(p, s), a = 1 - smooth(prog(f.k, .52, .72)); if (a < .01) return; ctx.save(); ctx.globalAlpha *= a; toes(f.m[0] + s * 10 * (1 - clamp(f.k * 3)), f.m[1] + 3); ctx.restore(); }
 function shins(p) {                          // crossed legs: each shin folds across to the other side
-  const k = clamp(p.lot, 0, 1.1), w = smooth(k * 1.8); if (w < .01) return; const L = (a, b) => lerp(a, b, k); ctx.lineCap = 'round';
-  for (const s of [-1, 1]) { const K = [CX + s * L(136, 172), GROUND - L(56, 84)], N = [CX + s * L(142, -34), GROUND - L(44, 40)], F = [CX + s * L(150, -122), GROUND - L(40, 22)], ln = (a, b, lw, c, dy = 0) => { ctx.beginPath(); ctx.moveTo(a[0], a[1] + dy); ctx.lineTo(b[0], b[1] + dy); ctx.lineWidth = lw * w; ctx.strokeStyle = c; ctx.stroke(); };
-    ln(K, N, 74, C.furDark); ln(K, N, 64, C.fur, s > 0 ? 3 : 1); const l = Math.hypot(F[0] - N[0], F[1] - N[1]) || 1, d = [(F[0] - N[0]) / l, (F[1] - N[1]) / l], q = smooth(prog(k, .55, .95));
-    ln(N, F, 54, '#3f2620', 3); ln(N, F, 48, C.sock); ctx.save(); ctx.globalAlpha = q; ctx.translate(...N); ctx.rotate(Math.atan2(d[1], d[0])); ctx.fillStyle = C.sock; ctx.beginPath(); ctx.moveTo(6, -24); for (const e of [[-34, -29], [-20, -15], [-42, -5], [-20, 7], [-36, 22], [6, 25]]) ctx.lineTo(...e); ctx.fill();
-    ctx.strokeStyle = '#2c1815'; ctx.lineWidth = 5; for (const y of [-8, 8]) { ctx.beginPath(); ctx.moveTo(l + 22, y); ctx.lineTo(l + 2, y * .8); ctx.stroke(); } ctx.restore(); }
+  const k = clamp(p.lot, 0, 1.1); if (k < .004) return; const L = (a, b) => lerp(a, b, k), on = smooth(k * 5); ctx.lineCap = 'round';
+  for (const s of [-1, 1]) { const f = foot(p, s), K = [CX + s * L(136, 172), GROUND - L(72, 84)], w = L(.68, 1), ln = (a, b, lw, c, dy = 0) => { ctx.beginPath(); ctx.moveTo(a[0], a[1] + dy); ctx.lineTo(b[0], b[1] + dy); ctx.lineWidth = lw * w; ctx.strokeStyle = c; ctx.stroke(); };
+    ctx.save(); ctx.globalAlpha = smooth(k * 2.6); ln(K, f.N, 74, C.furDark); ctx.globalAlpha = on; ln(K, f.N, 64, C.fur, s > 0 ? 3 : 1);
+    ctx.globalAlpha = 1; if (k < .4) { haunch(p, s, k, p.squash * 60, 90 * smooth(k / .4)); ctx.rect(0, 0, W, H); ctx.clip('evenodd'); }   // the thigh lifts off the foot
+    footPath(p, s, 3 * k, 3 * k); ctx.fillStyle = '#3f2620'; ctx.fill(); footPath(p, s); ctx.fillStyle = C.sock; ctx.fill(); footToes(p, s); ctx.restore();
+    const q = smooth(prog(k, .5, .9)), l = f.h * 2; if (q < .01) continue; ctx.save(); ctx.translate(...f.N); ctx.rotate(f.a); ctx.fillStyle = C.sock; ctx.beginPath(); ctx.moveTo(6, -24); for (const e of [[-34, -29], [-20, -15], [-42, -5], [-20, 7], [-36, 22], [6, 25]]) ctx.lineTo(e[0] > 0 ? e[0] : lerp(-8, e[0], q), e[1] * (e[0] > 0 ? 1 : lerp(.7, 1, q))); ctx.fill();
+    ctx.globalAlpha = q; ctx.strokeStyle = '#2c1815'; ctx.lineWidth = 5; for (const y of [-8, 8]) { ctx.beginPath(); ctx.moveTo(l + 22, y); ctx.lineTo(l + 2, y * .8); ctx.stroke(); } ctx.restore(); }
 }
 function bibOver(p) { ctx.save(); ctx.translate(CX, GROUND - p.hop); ctx.scale(p.sx, p.sy); ctx.translate(-CX, -GROUND); if (p.turn) { curve(bodyOutline(p)); ctx.clip(); ctx.translate(p.sB, 0); } bib(p); ctx.restore(); }
 
 function ear(p, s) {
-  const r = at(earRot, p.f - 1) + s * at(earFlop, p.f - 1); ctx.save(); ctx.scale(s, 1); ctx.translate(150 - s * p.faceX * .35, -80 - p.faceY * .3); ctx.rotate(clamp(s * r, -.6, .6)); ctx.translate(-150, 80);
+  const r = at(earRot, p.f - 1) + s * at(earFlop, p.f - 1); ctx.save(); ctx.scale(s, 1); ctx.translate(150 - s * p.faceX * .35, -80 - p.faceY * .3); const er = s * r; ctx.rotate(er < 0 ? -.13 * Math.tanh(-er / .13) : Math.min(er, .6)); ctx.translate(-150, 80);
   const outer = () => { ctx.beginPath(); ctx.moveTo(56, -130); ctx.bezierCurveTo(84, -192, 134, -240, 211, -266); ctx.bezierCurveTo(238, -204, 246, -150, 242, -100); ctx.quadraticCurveTo(238, -50, 208, 4); ctx.closePath(); };
   outer(); ctx.fillStyle = C.fur; ctx.fill(); ctx.save(); outer(); ctx.clip(); poly([[120, -290], [260, -290], [260, -166], [220, -180], [196, -240], [170, -202], [122, -222]]); ctx.fillStyle = C.black; ctx.fill(); ctx.restore();
   ctx.globalAlpha = clamp(p.co * 2.5 + .5);
@@ -184,9 +195,9 @@ function eye(p, s) {
   const line = open <= .2 ? 1 : 0, ck = smooth(1 - open / .2);
   if (open > .2) { ctx.save(); const lid = A.lid(p.t) * (s > 0 ? 1 : 1), top = y - 40 * open; if (lid > .01) { ctx.beginPath(); ctx.rect(x - 60, top + 13 * lid, 120, 120); ctx.clip(); } ell(x, y, rx, ry); ctx.fill();
     if (open > .4) { ell(x - 9 + p.faceX * .3, y - 15 * open + 9 * lid, 9.5, 10.5 * clamp(open)); ctx.fillStyle = '#fff'; ctx.fill(); ell(x + 10 + p.faceX * .2, y + 14 * open, 4.5, 5 * clamp(open)); ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fill(); } ctx.restore();
-    if (lid > .3 && open > .3) { ctx.globalAlpha = smooth((lid - .3) / .5); ctx.lineWidth = 9; ctx.strokeStyle = C.plum; ctx.beginPath(); ctx.moveTo(x - 31, top + 13 * lid + 1); ctx.lineTo(x + 31, top + 13 * lid + 1); ctx.stroke(); ctx.globalAlpha = 1; } }
-  if (line > 0 && p.sqz > .01) { const q = clamp(p.sqz), pts = []; for (let i = 0; i <= 24; i++) { const u = i / 24, v = 1 - u, bx = s * (38 * v * v * v + 78 * v * v * u - 78 * v * u * u - 38 * u * u * u), byy = 9 * v * v * v - 99 * v * v * u - 99 * v * u * u + 9 * u * u * u, cx = u < .5 ? lerp(32, -26, u * 2) : lerp(-26, 32, u * 2 - 1), cyy = u < .5 ? lerp(-23, 0, u * 2) : lerp(0, 23, u * 2 - 1); pts.push([lerp(bx, s * cx, q), lerp(byy, cyy, q)]); }
-    ctx.save(); ctx.translate(x, y + 14 * ck * (1 - q) + 6 * q); ctx.lineWidth = 14; ctx.lineJoin = 'round'; ctx.beginPath(); pts.forEach((a, i) => i ? ctx.lineTo(...a) : ctx.moveTo(...a)); ctx.stroke(); ctx.restore(); }
+    if (lid > .3 && open > .3) { const ly = top + 13 * lid + 1, lw = 9 + rx * Math.sqrt(clamp(1 - ((y - ly) / ry) ** 2)); ctx.globalAlpha = smooth((lid - .3) / .25); ctx.lineWidth = 9; ctx.strokeStyle = C.plum; ctx.beginPath(); ctx.moveTo(x - lw, ly); ctx.lineTo(x + lw, ly); ctx.stroke(); ctx.globalAlpha = 1; } }
+  if (line > 0 && p.sqz > .01) { const q = clamp(p.sqz), pts = []; for (let i = 0; i <= 24; i++) { const u = i / 24, v = 1 - u, bx = s * (38 * v * v * v + 78 * v * v * u - 78 * v * u * u - 38 * u * u * u), c0 = lerp(9, -5, p.calm), c1 = 3 * lerp(-33, 19, p.calm), byy = c0 * v * v * v + c1 * v * v * u + c1 * v * u * u + c0 * u * u * u, cx = u < .5 ? lerp(32, -26, u * 2) : lerp(-26, 32, u * 2 - 1), cyy = u < .5 ? lerp(-23, 0, u * 2) : lerp(0, 23, u * 2 - 1); pts.push([lerp(bx, s * (q > .5 ? cx : lerp(-26, 32, 1 - u)), smooth(q * 2)), q > .5 ? cyy * smooth(q * 2 - 1) : byy * (1 - smooth(q * 2))]); }   // flattens to a line in between
+    ctx.save(); ctx.translate(x, y + 14 * ck * (1 - q) + 6 * q); ctx.rotate(-s * .16 * ck * (1 - 1.6 * p.calm) * (1 - q)); ctx.lineWidth = 14; ctx.lineJoin = 'round'; ctx.beginPath(); pts.forEach((a, i) => i ? ctx.lineTo(...a) : ctx.moveTo(...a)); ctx.stroke(); ctx.restore(); }
   else if (line > 0) { ctx.save(); ctx.translate(x, y + 14 * ck); ctx.rotate(-s * .16 * ck * (1 - 1.6 * p.calm)); ctx.lineWidth = lerp(11, 14, ck); ctx.strokeStyle = C.plum; ctx.beginPath(); const e0 = lerp(9, -5, p.calm) * ck, e1 = lerp(-33, 19, p.calm) * ck; ctx.moveTo(-lerp(33, 38, ck), e0); ctx.bezierCurveTo(-26, e1, 26, e1, lerp(33, 38, ck), e0); ctx.stroke(); ctx.restore(); }
   const by = y - 64 - p.brow - (s < 0 ? p.cock * 20 : p.cock * -8), tl = s * (.27 - .98 * p.det) - (s < 0 ? p.cock * .16 : -p.cock * .05);
   ctx.save(); ctx.translate(x + s * 4 - s * 10 * p.det, by + 10 * clamp(p.det) * clamp(p.sqz)); ctx.rotate(tl); ctx.lineWidth = 11; ctx.strokeStyle = C.plum; ctx.beginPath(); ctx.moveTo(-25, 4); ctx.quadraticCurveTo(0, -12 + 11 * clamp(p.det), 25, 4); ctx.stroke(); ctx.restore();
@@ -227,7 +238,7 @@ function armPose(p, s) {                      // standing leg (IK) blended into 
   if (p.turn) for (const q of [S0, E, H]) q[0] = CX + (q[0] - CX) * p.co;
   const fl = Math.hypot(H[0] - E[0], H[1] - E[1]) || 1; return { S: S0, E, H, f: [(H[0] - E[0]) / fl, (H[1] - E[1]) / fl], fl, L, s };
 }
-function sleeve(A, w, col, dy = 0, back = lerp(74, 90, A.L)) {
+function sleeve(A, w, col, dy = 0, back = lerp(98, 90, A.L)) {
   const e = [A.H[0] - A.f[0] * Math.min(back, A.fl * .86), A.H[1] - A.f[1] * Math.min(back, A.fl * .86)];
   ctx.beginPath(); ctx.moveTo(A.S[0], A.S[1] + dy); const la = Math.hypot(A.S[0] - A.E[0], A.S[1] - A.E[1]) || 1, lb = Math.hypot(e[0] - A.E[0], e[1] - A.E[1]) || 1, ka = Math.min(30, la * .5) / la, kb = Math.min(30, lb * .9) / lb; ctx.lineTo(lerp(A.E[0], A.S[0], ka), lerp(A.E[1], A.S[1], ka) + dy); ctx.quadraticCurveTo(A.E[0], A.E[1] + dy, lerp(A.E[0], e[0], kb), lerp(A.E[1], e[1], kb) + dy); ctx.lineTo(e[0], e[1] + dy); ctx.lineWidth = w; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = col; ctx.stroke();
 }
@@ -263,23 +274,22 @@ const drop = (x, y, r, vx, vy) => { const a = Math.atan2(vy, vx), st = clamp(Mat
 const CLOUD = [[0, -40, 96], [-92, -20, 74], [94, -24, 76], [-46, -98, 74], [52, -104, 72], [0, -146, 56], [-134, 18, 48], [136, 16, 50]];
 function poof(t, x, y, k = 1, cols = [['#cdb6de', 9], ['#fff', 0]]) { if (t <= 0 || t > 1.05) return; for (const [col, dy] of cols) { ctx.fillStyle = col; CLOUD.forEach(([cx, cy, r0], i) => { const u = clamp(t / (.86 + .02 * i)), e = 1 - (1 - clamp(u / .42)) ** 3, w = 1 + .07 * Math.sin(t * 9 + i * 1.7), Q = 1 - smooth((t - .3) / .6), g = (.35 + .65 * e) * w * Q * k; if (Q <= .01) return; ell(x + cx * (.2 + .95 * e) * Q * k, y + cy * (.2 + .9 * e) * Q * k - (95 * (1 - Q) + 34 * u) * k + dy * Q, r0 * g, r0 * g); ctx.fill(); }); } }
 function dust(t, k = 1) {                    // a landing kicks two little clouds out along the floor
-  if (t <= 0 || t > .62) return; const u = t / .62, e = 1 - (1 - u) ** 3; ctx.fillStyle = '#c9b0db'; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { ell(CX - 10 + s * (170 + (150 + i * 34) * e) * (.6 + .4 * k), GROUND - 4 - (16 + 15 * ((i * 7) % 4)) * e * k, (30 - i * 4) * k * Math.sin(Math.PI * Math.pow(u, .55)), (26 - i * 4) * k * Math.sin(Math.PI * Math.pow(u, .55))); ctx.fill(); }
+  if (t <= 0 || t > .62) return; const u = t / .62, e = 1 - (1 - u) ** 3; ctx.fillStyle = '#8f57a3'; for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { ell(CX - 10 + s * (170 + (150 + i * 34) * e) * (.6 + .4 * k), GROUND - 4 - (16 + 15 * ((i * 7) % 4)) * e * k, (30 - i * 4) * k * Math.sin(Math.PI * Math.pow(u, .55)), (26 - i * 4) * k * Math.sin(Math.PI * Math.pow(u, .55))); ctx.fill(); }
 }
 // ---------------- this scene ----------------
 const height = t => {                         // drifts up, hovers on the breath, hangs for a moment, then remembers gravity
   if (t < T.rise) return 0; if (t < T.fall) return HIGH * smooth(prog(t, T.rise, 2.35)) + 11 * breath(t) * smooth(prog(t, 1.8, 2.6)) * (1 - smooth(prog(t, T.oh - .2, T.oh)));
-  if (t < T.land) { const u = prog(t, T.fall, T.land); return HIGH * (1 - u * u); } const b = prog(t, T.land + .03, T.land + .3); return 30 * 4 * b * (1 - b); };
+  if (t < T.land) { const u = prog(t, T.fall, T.land); return HIGH * (1 - u * u); } const b = prog(t, T.land + .19, T.land + .41); return 16 * 4 * b * (1 - b); };
 const mod = p => { p.air = height(p.t); }, jolt = t => t > T.land ? 9 * Math.exp(-(t - T.land) * 9) * Math.sin((t - T.land) * 48) : 0;
-const STONES = [[-330, 26, .82, 0], [318, 31, 1.05, .16], [-272, 17, 1.7, .3], [404, 18, .6, .24], [262, 13, 2.1, .4]];
+const STONES = [[-330, 26, .82, 0], [318, 31, 1.05, .16], [-262, 17, .62, .3], [428, 18, .6, .24], [378, 13, 2.1, .4]];
 function under(p) {
   const t = p.t, k = smooth(prog(t, T.rise + .1, 2.5)) * (1 - smooth(prog(t, T.oh - .02, T.oh + .22))), y = 592 - p.air;     // calm rings that breathe with the fox
-  if (k > .01) for (let i = 3; i > 0; i--) { ell(CX, y, (190 + i * 108) * (.55 + .45 * k) * (1 + .035 * breath(t - i * .16)), (190 + i * 108) * (.55 + .45 * k) * (1 + .035 * breath(t - i * .16))); ctx.fillStyle = `rgba(255,226,255,${.055 * k})`; ctx.fill(); }
-  dust(t - T.land, 1.1);
+  if (k > .01) for (let i = 3; i > 0; i--) { ell(CX, y, (190 + i * 88) * (.55 + .45 * k) * (1 + .035 * breath(t - i * .16)), (190 + i * 88) * (.55 + .45 * k) * (1 + .035 * breath(t - i * .16))); ctx.fillStyle = `rgba(255,226,255,${.055 * k})`; ctx.fill(); }
 }
 function over(p) {                            // a few pebbles get caught up in it, and drop when the spell breaks
-  const t = p.t, a = smooth(prog(t, .7, 1)) * (1 - smooth(prog(t, 7, 7.4))); if (a <= .01) return;
-  STONES.forEach(([x, r, h, d], i) => { let y = HIGH * h * smooth(prog(t, T.rise + d, 2.5 + d)) + 9 * Math.sin(t * 2.4 + i * 2) * smooth(prog(t, 2, 3)); const t0 = T.fall + d * .25; if (t > t0) { const y0 = HIGH * h + 9 * Math.sin(t0 * 2.4 + i * 2), g = 2350, tf = Math.sqrt(2 * y0 / g), u = t - t0; y = u < tf ? y0 - g * u * u / 2 : (() => { const v = u - tf, b = .24; return v < b ? 4 * 22 * (v / b) * (1 - v / b) : 0; })(); }
-    const gy = GROUND + 6 + (i % 3) * 16, q = r * a; ell(CX + x, gy + 4, q * lerp(1.2, .7, clamp(y / 200)), q * .28); ctx.fillStyle = C.floor; ctx.fill(); ctx.save(); ctx.translate(CX + x, gy - q * .62 - y); ctx.rotate(.5 * Math.sin(t * 1.3 + i) * clamp(y / 60)); ell(0, 0, q * 1.12, q * .78); ctx.fillStyle = '#a98bbd'; ctx.fill(); ctx.save(); ctx.clip(); ell(q * .3, -q * .34, q * 1.05, q * .7); ctx.fillStyle = '#cdb6de'; ctx.fill(); ctx.restore(); ctx.restore(); });
+  const t = p.t; if (t < .4 || t > 7.7) return;
+  STONES.forEach(([x0, r, h, d], i) => { const sd = Math.sign(x0), dl = sd > 0 ? .1 : 0, roll = 1 - smooth(prog(t, .4 + dl, 1.08 + dl)) + smooth(prog(t, 7 + dl * .8, 7.55 + dl * .8)), x = x0 + sd * 640 * roll; let y = HIGH * h * smooth(prog(t, T.rise + d, 2.5 + d)) + 9 * Math.sin(t * 2.4 + i * 2) * smooth(prog(t, 2, 3)); const t0 = T.fall + d * .25; if (t > t0) { const y0 = HIGH * h + 9 * Math.sin(t0 * 2.4 + i * 2), g = 2350, tf = Math.sqrt(2 * y0 / g), u = t - t0; y = u < tf ? y0 - g * u * u / 2 : (() => { const v = u - tf, b = .24; return v < b ? 4 * 22 * (v / b) * (1 - v / b) : 0; })(); }
+    const gy = GROUND + 6 + (i % 3) * 16, q = r; ell(CX + x, gy + 4, q * lerp(1.2, .7, clamp(y / 200)), q * .28); ctx.fillStyle = C.floor; ctx.fill(); ctx.save(); ctx.translate(CX + x, gy - q * .62 - y); ctx.rotate(.5 * Math.sin(t * 1.3 + i) * clamp(y / 60) + sd * roll * 640 / r); ell(0, 0, q * 1.12, q * .78); ctx.fillStyle = '#a98bbd'; ctx.fill(); ctx.save(); ctx.clip(); ell(q * .3, -q * .34, q * 1.05, q * .7); ctx.fillStyle = '#cdb6de'; ctx.fill(); ctx.restore(); ctx.restore(); });
 }
 const mid = () => {};
 const lap = () => {};
@@ -289,7 +299,7 @@ const onHead = () => {};
 function draw(frame) {
   const p = pose(Math.round(frame)); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
   ctx.translate(W, 0); ctx.scale(-1, 1);        // acted facing right, shown mirrored so the tail sits on the right
-  under(p); const sw = clamp(1 - (p.air + p.hop * .3) / 420, .3); ell(CX - 20, GROUND + 8, (255 + 70 * p.flop) * sw, 26 * sw); ctx.fillStyle = C.floor; ctx.fill();
+  under(p); const sw = clamp(1 - (p.air + p.hop * .3) / 420, .3); ell(CX - 20, GROUND + 8, (255 + 70 * p.flop) * sw, 26 * sw); ctx.fillStyle = C.floor; ctx.fill(); dust(p.t - T.land, 1.1);
   ctx.save(); ctx.translate(0, jolt(p.t) - p.air); ctx.transform(1, 0, -p.lean, 1, p.lean * GROUND, 0);                       // sway from the feet up
   tail(p); body(p); shins(p); castShadows(p); sleeves(p); bibOver(p); forearms(p); onBody(p, () => chinShadow(p)); mid(p); head(p); lap(p); fist(p, 1); fist(p, -1); above(p); ctx.restore(); over(p);
 }
@@ -305,7 +315,7 @@ window.SCORE = ac => {
   tone(.45, .12, 700, 900, .07); bowl(T.palms + .22, 69); pad(T.rise, 3.75, 45, .16); pad(T.rise + .2, 3.6, 52, .11); pad(T.rise + .6, 3.2, 57, .08); noise(T.rise, 1.1, 300, 900, .1, .8); bowl(2.4, 76, .08);
   tone(T.peek, .09, 620, 930, .13); tone(T.shut, .07, 800, 520, .1); tone(T.peek2, .09, 620, 1040, .13); tone(T.oh, .16, 520, 1080, .16); tone(T.oh + .16, .2, 1080, 1060, .06);
   tone(T.fall, T.land - T.fall, 1300, 240, .16); tone(T.land, .26, 170, 48, .85); noise(T.land, .22, 900, 260, .6, .7); [0, .05, .09, .13].forEach((d, i) => tone(T.land + .02 + d, .06, 900 - i * 120, 520, .08, 'triangle')); tone(T.land + .06, .24, 260, 420, .09, 'triangle');
-  bowl(T.smug + .45, 81, .1); tone(T.smug + .5, .09, 990, 1320, .08);
+  bowl(T.smug + .31, 81, .1); tone(T.smug + .36, .09, 990, 1320, .08);
 };
 
 if (!new URLSearchParams(location.search).has('render')) {
