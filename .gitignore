@@ -27,8 +27,6 @@ local.properties
 # Keystore & Signing Secrets
 debug.keystore
 *.jks
-my-upload-key.jks
-new-release-key.jks
 
 # Firebase & Deployment Cache
 .firebase/

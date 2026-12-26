@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -8,6 +9,16 @@ plugins {
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
+
+// The release key and its password live outside the repo, in the folder made by
+// tools/make-release-key.sh. Without them, release builds come out unsigned.
+val releaseKeyDir =
+  file(System.getenv("HABIT_KEY_DIR") ?: "${System.getProperty("user.home")}/HabitTracker-release-key")
+val releaseSigning =
+  Properties().apply {
+    val propertiesFile = releaseKeyDir.resolve("signing.properties")
+    if (propertiesFile.exists()) propertiesFile.reader().use { load(it) }
+  }
 
 android {
   namespace = "com.example"
@@ -24,12 +35,13 @@ android {
   }
 
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/new-release-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD") ?: ""
-      keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+    if (!releaseSigning.isEmpty) {
+      create("release") {
+        storeFile = releaseKeyDir.resolve(releaseSigning.getProperty("storeFile"))
+        storePassword = releaseSigning.getProperty("storePassword")
+        keyAlias = releaseSigning.getProperty("keyAlias")
+        keyPassword = releaseSigning.getProperty("keyPassword")
+      }
     }
   }
 
@@ -39,7 +51,7 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig = signingConfigs.findByName("release")
     }
     debug { }
   }
