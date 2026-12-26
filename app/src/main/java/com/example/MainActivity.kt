@@ -25,6 +25,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MainDashboard
 import com.example.ui.screens.OnboardingResult
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.RestoreFailedScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.updater.UpdateDialog
 import com.example.updater.UpdateInfo
@@ -100,26 +101,38 @@ class MainActivity : ComponentActivity() {
 
                             // Always wait for the account's local data to be prepared before showing
                             // the dashboard, so a previous account's habits are never displayed.
-                            var checkingOnboarding by remember { mutableStateOf(true) }
+                            var preparing by remember(user.uid) { mutableStateOf(true) }
+                            var restoreFailed by remember(user.uid) { mutableStateOf(false) }
+                            var attempt by remember(user.uid) { mutableStateOf(0) }
                             val coroutineScope = rememberCoroutineScope()
 
-                            LaunchedEffect(user.uid) {
-                                val switchedAccount = habitViewModel.onUserSignedIn(user.uid)
-                                if (switchedAccount) {
+                            LaunchedEffect(user.uid, attempt) {
+                                val preparation = habitViewModel.onUserSignedIn(user.uid)
+                                if (preparation.switchedAccount) {
                                     // Onboarding state belonged to the previous account.
                                     themePreferences.setOnboardingComplete(false)
                                 }
-                                if (!themePreferences.isOnboardingComplete.value) {
+                                if (preparation.dataReady && !themePreferences.isOnboardingComplete.value) {
                                     val isCompleteInCloud = authViewModel.checkIsOnboardingComplete()
                                     if (isCompleteInCloud) {
                                         themePreferences.setOnboardingComplete(true)
                                     }
                                 }
-                                checkingOnboarding = false
+                                restoreFailed = !preparation.dataReady
+                                preparing = false
                             }
 
-                            if (checkingOnboarding) {
+                            if (preparing) {
                                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                            } else if (restoreFailed) {
+                                // Never show an empty dashboard here: it looks like the habits are gone.
+                                RestoreFailedScreen(
+                                    onRetry = {
+                                        preparing = true
+                                        attempt++
+                                    },
+                                    onLogout = { authViewModel.logout() }
+                                )
                             } else if (!isOnboardingComplete) {
                                 val isGoogleUser = user.providerData.any { it.providerId == "google.com" }
                                 OnboardingScreen(

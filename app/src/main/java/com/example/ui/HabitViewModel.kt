@@ -38,12 +38,20 @@ data class RankPromotion(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+/**
+ * @property switchedAccount local data from another account was cleared.
+ * @property dataReady false if the account's backup could not be loaded; the dashboard must not be
+ *   shown then, because habits added there would later replace that backup.
+ */
+data class SignInPreparation(val switchedAccount: Boolean, val dataReady: Boolean)
+
 class HabitViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: HabitRepository
     private val milestoneService: StreakMilestoneService
     private val firestoreRepository: FirestoreRepository
     private val themePreferences: com.example.data.ThemePreferences
+    private val backupGuard = com.example.data.CloudBackupGuard()
     val habits: StateFlow<List<Habit>>
     val logs: StateFlow<List<HabitLog>>
     val milestones: StateFlow<List<StreakMilestone>>
@@ -152,31 +160,10 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Seed initial data if empty to show beautiful charts and engage the user immediately
+        // The cloud backup itself is loaded in onUserSignedIn, before the dashboard is shown.
         viewModelScope.launch {
             try {
-                val initialHabits = repository.allHabits.firstOrNull()
-                if (initialHabits.isNullOrEmpty()) {
-                    val backup = firestoreRepository.restoreUserData()
-                    if (backup != null) {
-                        if (backup.habits.isNotEmpty()) {
-                            repository.restoreData(backup.habits, backup.logs)
-                            milestoneService.restoreData(backup.milestones)
-                        }
-                        // Older backups may contain no milestones; make sure the trophy list exists.
-                        milestoneService.seedMilestonesIfEmpty()
-                        if (backup.avatarIndex in 1..9) {
-                            themePreferences.setAvatarIndex(backup.avatarIndex)
-                        }
-                        if (com.example.data.AvatarConfig.decode(backup.avatarConfig) != null) {
-                            themePreferences.setAvatarConfig(backup.avatarConfig)
-                        }
-                    } else {
-                        milestoneService.seedMilestonesIfEmpty()
-                    }
-                } else {
-                    milestoneService.seedMilestonesIfEmpty()
-                }
+                milestoneService.seedMilestonesIfEmpty()
                 repository.refreshAllHabitStreaks(todayStr)
             } catch (e: Exception) {
                 android.util.Log.e("HabitViewModel", "Failed to restore or seed data on launch", e)
@@ -214,7 +201,9 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val uid = firestoreRepository.getCurrentUserId()
                     // Never upload data that belongs to a different (previously signed-in) account.
-                    if (uid != null && h.isNotEmpty() && themePreferences.localDataOwnerUid == uid) {
+                    if (uid != null && h.isNotEmpty() && themePreferences.localDataOwnerUid == uid &&
+                        backupGuard.canBackUp(uid)
+                    ) {
                         val currentAvatar = themePreferences.selectedAvatarIndex.value
                         val currentConfig = themePreferences.avatarConfig.value
                         firestoreRepository.backupUserData(h, l, m, currentAvatar, currentConfig)
@@ -255,6 +244,7 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
                 val avatarIndex = themePreferences.selectedAvatarIndex.value
                 val avatarConfig = themePreferences.avatarConfig.value
                 firestoreRepository.updateUserAvatar(avatarIndex, avatarConfig)
+                if (!backupGuard.canBackUp(firestoreRepository.getCurrentUserId())) return@launch
                 val h = repository.allHabits.firstOrNull() ?: emptyList()
                 val l = repository.allLogs.firstOrNull() ?: emptyList()
                 val m = milestoneService.allMilestones.firstOrNull() ?: emptyList()
@@ -352,10 +342,11 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
      * belongs to a different account, it is wiped (and its alarms cancelled) so it is
      * neither shown to nor uploaded into the new account. Then the cloud backup is restored.
      *
-     * @return true if local data from another account was cleared.
+     * Safe to call again to retry after the backup could not be loaded.
      */
-    suspend fun onUserSignedIn(uid: String): Boolean {
+    suspend fun onUserSignedIn(uid: String): SignInPreparation {
         var switchedAccount = false
+        var dataReady = false
         try {
             val owner = themePreferences.localDataOwnerUid
             if (owner != null && owner != uid) {
@@ -371,7 +362,12 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
             }
             // Pre-existing installs have no owner recorded: adopt the signed-in account.
             themePreferences.localDataOwnerUid = uid
-            checkAndRestoreFromCloud()
+            dataReady = backupGuard.prepare(
+                uid = uid,
+                hasLocalHabits = { !repository.allHabits.firstOrNull().isNullOrEmpty() },
+                load = { firestoreRepository.restoreUserData() },
+                apply = { applyCloudBackup(it) }
+            )
             milestoneService.seedMilestonesIfEmpty()
             repository.refreshAllHabitStreaks(
                 SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
@@ -381,45 +377,37 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.e("HabitViewModel", "Failed to prepare data for signed-in user", e)
         }
-        return switchedAccount
+        return SignInPreparation(switchedAccount, dataReady)
     }
 
-    private suspend fun checkAndRestoreFromCloud() {
-        try {
-            if (firestoreRepository.getCurrentUserId() != null) {
-                val currentHabits = repository.allHabits.firstOrNull()
-                if (currentHabits.isNullOrEmpty()) {
-                    val backup = firestoreRepository.restoreUserData()
-                    if (backup != null) {
-                        if (backup.habits.isNotEmpty()) {
-                            repository.restoreData(backup.habits, backup.logs)
-                            milestoneService.restoreData(backup.milestones)
-                            // Reschedule notifications for all restored habits
-                            backup.habits.forEach { habit ->
-                                if (habit.isNotificationEnabled && !habit.reminderTime.isNullOrEmpty()) {
-                                    NotificationReceiver.scheduleNotification(
-                                        getApplication<Application>(),
-                                        habit.id,
-                                        habit.name,
-                                        habit.description.ifEmpty { "Keep going with your habit!" },
-                                        habit.reminderTime!!
-                                    )
-                                }
-                            }
-                        }
-                        if (backup.avatarIndex in 1..9) {
-                            themePreferences.setAvatarIndex(backup.avatarIndex)
-                        }
-                        if (com.example.data.AvatarConfig.decode(backup.avatarConfig) != null) {
-                            themePreferences.setAvatarConfig(backup.avatarConfig)
-                        }
-                        android.util.Log.d("HabitViewModel", "Successfully auto-restored cloud backup for user!")
+    private suspend fun applyCloudBackup(backup: com.example.data.CloudBackup) {
+        if (backup.habits.isNotEmpty()) {
+            repository.restoreData(backup.habits, backup.logs)
+            milestoneService.restoreData(backup.milestones)
+            // Reschedule notifications for all restored habits
+            backup.habits.forEach { habit ->
+                val reminderTime = habit.reminderTime
+                if (habit.isNotificationEnabled && !reminderTime.isNullOrEmpty()) {
+                    try {
+                        NotificationReceiver.scheduleNotification(
+                            getApplication<Application>(),
+                            habit.id,
+                            habit.name,
+                            habit.description.ifEmpty { "Keep going with your habit!" },
+                            reminderTime
+                        )
+                    } catch (e: Exception) {
+                        android.util.Log.e("HabitViewModel", "Failed to reschedule a restored reminder", e)
                     }
                 }
             }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            android.util.Log.e("HabitViewModel", "Auto cloud restore failed", e)
         }
+        if (backup.avatarIndex in 1..9) {
+            themePreferences.setAvatarIndex(backup.avatarIndex)
+        }
+        if (com.example.data.AvatarConfig.decode(backup.avatarConfig) != null) {
+            themePreferences.setAvatarConfig(backup.avatarConfig)
+        }
+        android.util.Log.d("HabitViewModel", "Successfully auto-restored cloud backup for user!")
     }
 }

@@ -5,6 +5,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.toObject
 import kotlinx.coroutines.channels.awaitClose
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Firestore data classes matching the cloud schema.
@@ -74,6 +76,7 @@ class FirestoreRepository {
     companion object {
         private const val TAG = "FirestoreRepository"
         private const val MAX_LEADERBOARD_SCORE = 100_000
+        private const val RESTORE_TIMEOUT_MS = 15_000L
     }
 
     fun getCurrentUserId(): String? = auth.currentUser?.uid
@@ -228,21 +231,25 @@ class FirestoreRepository {
     }
 
     /**
-     * Restores all user state from the cloud automatically upon first launch/login.
+     * Asks the server (never the offline cache) for the user's backup, so that "there is no
+     * backup" is not confused with "the backup could not be reached".
      */
-    suspend fun restoreUserData(): CloudBackup? {
-        val uid = getCurrentUserId() ?: return null
+    suspend fun restoreUserData(): CloudRestore {
+        val uid = getCurrentUserId() ?: return CloudRestore.Failed
         return try {
-            val doc = db.collection("users").document(uid).collection("data").document("backup").get().await()
-            if (doc.exists()) {
-                doc.toObject<CloudBackup>()
-            } else {
-                null
+            val doc = withTimeoutOrNull(RESTORE_TIMEOUT_MS) {
+                db.collection("users").document(uid).collection("data").document("backup")
+                    .get(Source.SERVER).await()
+            }
+            when {
+                doc == null -> CloudRestore.Failed
+                !doc.exists() -> CloudRestore.Missing
+                else -> doc.toObject<CloudBackup>()?.let { CloudRestore.Found(it) } ?: CloudRestore.Failed
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to restore user data", e)
-            null
+            CloudRestore.Failed
         }
     }
 }
