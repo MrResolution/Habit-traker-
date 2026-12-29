@@ -20,6 +20,13 @@ A modern, high-performance, and offline-first Android habit tracking application
   - Unifies physical Android motor vibration (`Vibrator` / `VibrationEffect`), Android View haptics (`KEYBOARD_TAP`), and Jetpack Compose `LocalHapticFeedback`.
   - Crisp, tactile feedback across navigation tab changes, card swipes, dialog buttons, and theme toggles.
 
+### 🧩 Interactive Habit Cards
+Habits that are done bit by bit get their own card: a bottle to empty glass by glass, a barbell to load set by set, a book, a running track, a breathing timer, a study desk and a night sky. The goal comes from the habit's name and can be changed.
+
+### 🦊 Fox Celebrations
+- **Eight full-screen foxes**: Completing a habit plays a fox acting it out (water, gym, meditation, reading, running, sleep, study, or a victory dance), with the points earned and the new streak.
+- **Skippable and optional**: Tap to skip, or turn it off in Settings.
+
 ### ⏰ Exact-Time Reminders & Smart Notifications
 - **Zero-Delay Alarm Engine**: Uses `AlarmManager.setAlarmClock()` to guarantee alarms fire precisely on the minute, bypassing OEM battery optimization, app standby buckets, and Android Doze mode.
 - **"It's Do All!" Celebration**: Automatically detects 100% daily completion and delivers an immediate milestone alert.
