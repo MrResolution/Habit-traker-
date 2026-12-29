@@ -46,3 +46,6 @@ metadata.json
 agent-mailbox/messages/
 agent-mailbox/state/
 avatar_art_staging/
+
+# Screen recording that shows other people (local only)
+app-animations/app-videos/Screencast from 2026-09-06 17-18-27.webm
