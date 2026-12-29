@@ -66,6 +66,31 @@ interface HabitDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLogs(logs: List<HabitLog>)
 
+    // Partial progress of a day
+    @Query("SELECT * FROM habit_progress")
+    fun getAllProgress(): Flow<List<HabitProgress>>
+
+    @Query("SELECT * FROM habit_progress WHERE habitId = :habitId AND date = :date")
+    suspend fun getProgress(habitId: Int, date: String): HabitProgress?
+
+    @Query("SELECT * FROM habit_progress WHERE runningSince IS NOT NULL")
+    suspend fun getRunningProgress(): List<HabitProgress>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveProgress(progress: HabitProgress)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertProgress(progress: List<HabitProgress>)
+
+    @Query("DELETE FROM habit_progress WHERE habitId = :habitId AND date = :date")
+    suspend fun deleteProgress(habitId: Int, date: String)
+
+    @Query("DELETE FROM habit_progress WHERE habitId = :habitId")
+    suspend fun deleteProgressForHabit(habitId: Int)
+
+    @Query("DELETE FROM habit_progress")
+    suspend fun clearAllProgress()
+
     @Query("DELETE FROM habits")
     suspend fun clearAllHabits()
 

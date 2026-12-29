@@ -79,6 +79,33 @@ class ThemePreferences(context: Context) {
         _isOnboardingComplete.value = complete
     }
 
+    // True while the app is used without an account.
+    private val _isGuest = MutableStateFlow(prefs.getBoolean("is_guest", false))
+    val isGuest: StateFlow<Boolean> = _isGuest.asStateFlow()
+
+    fun setGuest(guest: Boolean) {
+        prefs.edit { putBoolean("is_guest", guest) }
+        _isGuest.value = guest
+    }
+
+    // The name chosen in the onboarding. Empty = use the account's name.
+    private val _displayName = MutableStateFlow(prefs.getString("display_name", "") ?: "")
+    val displayName: StateFlow<String> = _displayName.asStateFlow()
+
+    fun setDisplayName(name: String) {
+        prefs.edit { putString("display_name", name) }
+        _displayName.value = name
+    }
+
+    // Other people only see this user after they chose to join.
+    private val _isOnLeaderboard = MutableStateFlow(prefs.getBoolean("on_leaderboard", false))
+    val isOnLeaderboard: StateFlow<Boolean> = _isOnLeaderboard.asStateFlow()
+
+    fun setOnLeaderboard(joined: Boolean) {
+        prefs.edit { putBoolean("on_leaderboard", joined) }
+        _isOnLeaderboard.value = joined
+    }
+
     private val _gender = MutableStateFlow(
         prefs.getString("user_gender", "") ?: ""
     )
@@ -115,7 +142,20 @@ class ThemePreferences(context: Context) {
         _isSoundEnabled.value = enabled
     }
 
-    // UID of the account that owns the habit data currently stored on this device.
+    private val _isCelebrationEnabled = MutableStateFlow(
+        prefs.getBoolean("fox_celebrations_enabled", true)
+    )
+    val isCelebrationEnabled: StateFlow<Boolean> = _isCelebrationEnabled.asStateFlow()
+
+    fun setCelebrationEnabled(enabled: Boolean) {
+        prefs.edit {
+            putBoolean("fox_celebrations_enabled", enabled)
+        }
+        _isCelebrationEnabled.value = enabled
+    }
+
+    // UID of the account that owns the habit data currently stored on this device,
+    // or GuestData.OWNER for habits made before signing in.
     var localDataOwnerUid: String?
         get() = prefs.getString("local_data_owner_uid", null)
         set(value) = prefs.edit { putString("local_data_owner_uid", value) }

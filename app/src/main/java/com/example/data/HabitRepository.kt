@@ -10,10 +10,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.room.withTransaction
 
+/** What a tap on a habit changed. */
+data class HabitToggle(
+    val habit: Habit, // as saved after the toggle
+    val isCompleted: Boolean,
+    val previousStreak: Int,
+    val isPerfectDay: Boolean // every habit is now done for that date
+)
+
 class HabitRepository(private val habitDao: HabitDao, private val database: AppDatabase? = null) {
 
     val allHabits: Flow<List<Habit>> = habitDao.getAllHabits()
     val allLogs: Flow<List<HabitLog>> = habitDao.getAllLogs()
+    val allProgress: Flow<List<HabitProgress>> = habitDao.getAllProgress()
 
     fun getLogsForHabit(habitId: Int): Flow<List<HabitLog>> = habitDao.getLogsForHabit(habitId)
 
@@ -28,10 +37,12 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
     suspend fun deleteHabit(habit: Habit) {
         if (database != null) {
             database.withTransaction {
+                habitDao.deleteProgressForHabit(habit.id)
                 habitDao.deleteLogsForHabit(habit.id)
                 habitDao.deleteHabit(habit)
             }
         } else {
+            habitDao.deleteProgressForHabit(habit.id)
             habitDao.deleteLogsForHabit(habit.id)
             habitDao.deleteHabit(habit)
         }
@@ -42,25 +53,35 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
         toggleMutex.withLock {
             if (database != null) {
                 database.withTransaction {
+                    habitDao.clearAllProgress()
                     habitDao.clearAllLogs()
                     habitDao.clearAllHabits()
                 }
             } else {
+                habitDao.clearAllProgress()
                 habitDao.clearAllLogs()
                 habitDao.clearAllHabits()
             }
         }
     }
 
-    suspend fun restoreData(habits: List<Habit>, logs: List<HabitLog>) = withContext(Dispatchers.IO) {
+    suspend fun restoreData(
+        habits: List<Habit>,
+        logs: List<HabitLog>,
+        progress: List<HabitProgress> = emptyList()
+    ) = withContext(Dispatchers.IO) {
         if (database != null) {
             database.withTransaction {
+                habitDao.clearAllProgress()
+                habitDao.insertProgress(progress)
                 habitDao.clearAllLogs()
                 habitDao.clearAllHabits()
                 habitDao.insertHabits(habits)
                 habitDao.insertLogs(logs)
             }
         } else {
+            habitDao.clearAllProgress()
+            habitDao.insertProgress(progress)
             habitDao.clearAllLogs()
             habitDao.clearAllHabits()
             habitDao.insertHabits(habits)
@@ -68,60 +89,170 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
         }
     }
 
-    suspend fun toggleHabitCompletion(habitId: Int, dateStr: String, context: android.content.Context? = null): Boolean = withContext(Dispatchers.IO) {
-        return@withContext toggleMutex.withLock {
-            // Fetch habit
-            val habit = habitDao.getHabitByIdSuspend(habitId) ?: return@withLock false
-    
-            // Fetch logs for this habit
-            val existingLogs = habitDao.getLogsForHabitSuspend(habitId)
-            val isAlreadyCompleted = existingLogs.any { it.date == dateStr }
-    
-            if (isAlreadyCompleted) {
-                habitDao.deleteLog(habitId, dateStr)
+    suspend fun toggleHabitCompletion(habitId: Int, dateStr: String, context: android.content.Context? = null): HabitToggle? = withContext(Dispatchers.IO) {
+        toggleMutex.withLock {
+            val habit = habitDao.getHabitByIdSuspend(habitId) ?: return@withLock null
+            val isCompleted = isCompleted(habitId, dateStr)
+            if (isCompleted) {
+                habitDao.deleteProgress(habitId, dateStr)
             } else {
-                habitDao.insertLog(HabitLog(habitId = habitId, date = dateStr))
+                // done is done: a timer that was still running stops
+                habitDao.getProgress(habitId, dateStr)?.let { habitDao.saveProgress(it.copy(runningSince = null)) }
             }
-    
-            // Recalculate streak and best streak relative to the real current day,
-            // not the toggled date (which may be in the past).
-            val updatedLogs = habitDao.getLogsForHabitSuspend(habitId)
-            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
-            val (currentStreak, bestStreak) = calculateStreaks(updatedLogs, todayStr, habit.frequency)
-    
-            val updatedHabit = habit.copy(
-                streak = currentStreak,
-                bestStreak = maxOf(habit.bestStreak, bestStreak),
-                lastCompletedDate = if (!isAlreadyCompleted) {
-                    if (dateStr > (habit.lastCompletedDate ?: "")) dateStr else habit.lastCompletedDate
-                } else {
-                    // Find latest completion date in remaining logs
-                    updatedLogs.firstOrNull()?.date
-                }
-            )
-            habitDao.updateHabit(updatedHabit)
-            val wasCompleted = !isAlreadyCompleted
-            if (wasCompleted && context != null) {
-                checkAndNotifyDoAll(context, dateStr)
-            }
-
-            wasCompleted
+            setCompleted(habit, dateStr, !isCompleted, context)
         }
     }
 
-    suspend fun checkAndNotifyDoAll(context: android.content.Context, dateStr: String) = withContext(Dispatchers.IO) {
-        val habits = habitDao.getAllHabitsList()
-        if (habits.isEmpty()) return@withContext
-        val logsToday = habitDao.getAllLogsList().filter { it.date == dateStr && it.isCompleted }
-        val completedHabitIds = logsToday.map { it.habitId }.toSet()
+    /**
+     * Adds to (or with a negative [delta] takes back from) a day's progress.
+     * Reaching the goal completes the habit, dropping below it opens the habit again.
+     *
+     * @return what changed if the habit was completed or opened again by this, else null
+     */
+    suspend fun addProgress(
+        habitId: Int,
+        dateStr: String,
+        delta: Int,
+        goal: Int,
+        context: android.content.Context? = null
+    ): HabitToggle? = withContext(Dispatchers.IO) {
+        toggleMutex.withLock {
+            val habit = habitDao.getHabitByIdSuspend(habitId) ?: return@withLock null
+            val isCompleted = isCompleted(habitId, dateStr)
+            val saved = habitDao.getProgress(habitId, dateStr) ?: HabitProgress(habitId, dateStr)
+            // A habit ticked off elsewhere (widget, reminder) is complete whatever its count says
+            val before = if (isCompleted) goal else saved.amount
+            val after = (before + delta).coerceIn(0, goal)
+            habitDao.saveProgress(saved.copy(amount = after, runningSince = null))
+            if ((after >= goal) == isCompleted) null else setCompleted(habit, dateStr, after >= goal, context)
+        }
+    }
 
-        val allCompleted = habits.all { it.id in completedHabitIds }
-        if (allCompleted) {
+    /** Starts the day's timer, or lets it go on. */
+    suspend fun startTimer(habitId: Int, dateStr: String, now: Long = System.currentTimeMillis()): HabitProgress? =
+        withContext(Dispatchers.IO) {
+            toggleMutex.withLock {
+                habitDao.getHabitByIdSuspend(habitId) ?: return@withLock null
+                val saved = habitDao.getProgress(habitId, dateStr) ?: HabitProgress(habitId, dateStr)
+                if (saved.runningSince != null) saved else saved.copy(runningSince = now).also { habitDao.saveProgress(it) }
+            }
+        }
+
+    /** Stops the timer and keeps the time it has counted. */
+    suspend fun pauseTimer(habitId: Int, dateStr: String, now: Long = System.currentTimeMillis()): Unit =
+        withContext(Dispatchers.IO) {
+            toggleMutex.withLock {
+                val saved = habitDao.getProgress(habitId, dateStr) ?: return@withLock
+                habitDao.saveProgress(saved.copy(amount = saved.amountAt(now), runningSince = null))
+            }
+        }
+
+    /** Completes the habit with this much done. Null if it already was complete. */
+    suspend fun finish(
+        habitId: Int,
+        dateStr: String,
+        amount: Int,
+        rating: Int = 0,
+        context: android.content.Context? = null
+    ): HabitToggle? = withContext(Dispatchers.IO) {
+        toggleMutex.withLock {
+            val habit = habitDao.getHabitByIdSuspend(habitId) ?: return@withLock null
+            if (isCompleted(habitId, dateStr)) return@withLock null
+            habitDao.saveProgress(HabitProgress(habitId, dateStr, amount, null, rating))
+            setCompleted(habit, dateStr, true, context)
+        }
+    }
+
+    /**
+     * Ends the night. It belongs to the day of waking up, not to the evening it began in,
+     * and waits there to be rated. Waking up on a day that is already done changes nothing.
+     */
+    suspend fun wakeUp(habitId: Int, todayStr: String, now: Long = System.currentTimeMillis()): Unit =
+        withContext(Dispatchers.IO) {
+            toggleMutex.withLock {
+                val night = habitDao.getRunningProgress().firstOrNull { it.habitId == habitId } ?: return@withLock
+                val slept = night.copy(amount = 0).amountAt(now)
+                habitDao.saveProgress(night.copy(runningSince = null))
+                if (!isCompleted(habitId, todayStr)) {
+                    habitDao.saveProgress(HabitProgress(habitId, todayStr, slept.coerceAtLeast(1)))
+                }
+            }
+        }
+
+    /** Notes a night without completing the habit. */
+    suspend fun saveNight(habitId: Int, dateStr: String, amount: Int, rating: Int): Unit = withContext(Dispatchers.IO) {
+        toggleMutex.withLock {
+            if (!isCompleted(habitId, dateStr)) habitDao.saveProgress(HabitProgress(habitId, dateStr, amount, null, rating))
+        }
+    }
+
+    suspend fun getHabit(habitId: Int): Habit? = habitDao.getHabitByIdSuspend(habitId)
+
+    suspend fun getRunningTimers(): List<HabitProgress> = habitDao.getRunningProgress()
+
+    private suspend fun isCompleted(habitId: Int, dateStr: String) =
+        habitDao.getLogsForHabitSuspend(habitId).any { it.date == dateStr }
+
+    /** Writes or removes the day's log and brings the streaks up to date. Call with the mutex held. */
+    private suspend fun setCompleted(
+        habit: Habit,
+        dateStr: String,
+        isCompleted: Boolean,
+        context: android.content.Context?
+    ): HabitToggle {
+        val existingLogs = habitDao.getLogsForHabitSuspend(habit.id)
+        if (isCompleted) {
+            habitDao.insertLog(HabitLog(habitId = habit.id, date = dateStr))
+        } else {
+            habitDao.deleteLog(habit.id, dateStr)
+        }
+
+        // Recalculate streak and best streak relative to the real current day,
+        // not the toggled date (which may be in the past).
+        val updatedLogs = habitDao.getLogsForHabitSuspend(habit.id)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val (previousStreak, _) = calculateStreaks(existingLogs, todayStr, habit.frequency)
+        val (currentStreak, bestStreak) = calculateStreaks(updatedLogs, todayStr, habit.frequency)
+
+        val updatedHabit = habit.copy(
+            streak = currentStreak,
+            bestStreak = maxOf(habit.bestStreak, bestStreak),
+            lastCompletedDate = if (isCompleted) {
+                if (dateStr > (habit.lastCompletedDate ?: "")) dateStr else habit.lastCompletedDate
+            } else {
+                // Find latest completion date in remaining logs
+                updatedLogs.firstOrNull()?.date
+            }
+        )
+        habitDao.updateHabit(updatedHabit)
+        if (isCompleted && context != null) {
+            checkAndNotifyDoAll(context, dateStr)
+        }
+
+        return HabitToggle(
+            habit = updatedHabit,
+            isCompleted = isCompleted,
+            previousStreak = previousStreak,
+            isPerfectDay = isCompleted && isEveryHabitDone(dateStr)
+        )
+    }
+
+    private suspend fun isEveryHabitDone(dateStr: String): Boolean {
+        val habits = habitDao.getAllHabitsList()
+        val completedIds = habitDao.getAllLogsList()
+            .filter { it.date == dateStr && it.isCompleted }
+            .map { it.habitId }
+            .toSet()
+        return habits.isNotEmpty() && habits.all { it.id in completedIds }
+    }
+
+    suspend fun checkAndNotifyDoAll(context: android.content.Context, dateStr: String) = withContext(Dispatchers.IO) {
+        if (isEveryHabitDone(dateStr)) {
             val prefs = context.getSharedPreferences("notif_prefs", android.content.Context.MODE_PRIVATE)
             val lastNotifiedDate = prefs.getString("do_all_last_notified_date", "")
             if (lastNotifiedDate != dateStr) {
                 prefs.edit().putString("do_all_last_notified_date", dateStr).apply()
-                com.example.util.NotificationHelper.showDoAllNotification(context, habits.size)
+                com.example.util.NotificationHelper.showDoAllNotification(context, habitDao.getAllHabitsList().size)
             }
         }
     }

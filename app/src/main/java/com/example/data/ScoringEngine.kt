@@ -26,6 +26,12 @@ data class UserLevelInfo(
 
 object ScoringEngine {
 
+    /** Base points for one completion: Daily = 10 * targetCount, Weekly = 30 * targetCount. */
+    fun pointsPerCompletion(habit: Habit): Int {
+        val points = if (habit.frequency.equals("Weekly", ignoreCase = true)) 30 else 10
+        return points * habit.targetCount.coerceAtLeast(1)
+    }
+
     fun calculateScore(
         habits: List<Habit>,
         logs: List<HabitLog>,
@@ -34,13 +40,12 @@ object ScoringEngine {
     ): ScoreBreakdown {
         if (habits.isEmpty()) return ScoreBreakdown()
 
-        // 1. Base Points: Daily = 10 * targetCount, Weekly = 30 * targetCount per completion
+        // 1. Base Points
         var basePoints = 0
         val habitMap = habits.associateBy { it.id }
         for (log in logs.filter { it.isCompleted }) {
             val h = habitMap[log.habitId] ?: continue
-            val pointsPerCompletion = if (h.frequency.equals("Weekly", ignoreCase = true)) 30 else 10
-            basePoints += pointsPerCompletion * h.targetCount.coerceAtLeast(1)
+            basePoints += pointsPerCompletion(h)
         }
 
         // 2. Multi-Habit Streak Synergy Points

@@ -31,6 +31,8 @@ sealed class AuthState {
     data class Authenticated(val user: FirebaseUser) : AuthState()
 }
 
+data class CloudProfile(val isOnboardingComplete: Boolean, val isOnLeaderboard: Boolean, val displayName: String)
+
 class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     private val auth: FirebaseAuth = Firebase.auth
@@ -243,22 +245,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     "totalCompletions" to 0,
                     "joinedAt" to System.currentTimeMillis()
                 )
+                // The leaderboard entry is only made when the user joins it.
                 db.collection("users").document(user.uid).set(userData).await()
-
-                // Also create leaderboard entry
-                val leaderboardData = hashMapOf(
-                    "userId" to user.uid,
-                    "displayName" to displayName,
-                    "photoUrl" to (user.photoUrl?.toString() ?: ""),
-                    "totalCompletions" to 0,
-                    "currentStreak" to 0,
-                    "bestStreak" to 0,
-                    "score" to 0,
-                    // Required by firestore.rules (level must be an int in 1..15)
-                    "level" to 1,
-                    "lastUpdated" to System.currentTimeMillis()
-                )
-                db.collection("leaderboard").document(user.uid).set(leaderboardData).await()
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -303,13 +291,20 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getCurrentUserId(): String? = auth.currentUser?.uid
 
-    suspend fun checkIsOnboardingComplete(): Boolean {
-        val uid = auth.currentUser?.uid ?: return false
+    /** What the account already knows about its user, or null if it could not be asked. */
+    suspend fun loadProfile(): CloudProfile? {
+        val uid = auth.currentUser?.uid ?: return null
         return try {
             val doc = db.collection("users").document(uid).get().await()
-            doc.getBoolean("onboardingComplete") ?: false
+            CloudProfile(
+                isOnboardingComplete = doc.getBoolean("onboardingComplete") ?: false,
+                isOnLeaderboard = doc.getBoolean("onLeaderboard") ?: false,
+                displayName = doc.getString("displayName").orEmpty()
+            )
         } catch (e: Exception) {
-            false
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Failed to load the profile", e)
+            null
         }
     }
 
@@ -332,9 +327,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 displayName = newName
             }
             user.updateProfile(profileUpdates).await()
-            db.collection("users").document(user.uid).update("displayName", newName).await()
-            db.collection("leaderboard").document(user.uid).update("displayName", newName).await()
-            
+            // The leaderboard takes the name from here when it is next synced.
+            db.collection("users").document(user.uid)
+                .set(mapOf("displayName" to newName), com.google.firebase.firestore.SetOptions.merge()).await()
+
             _authState.value = AuthState.Authenticated(user)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

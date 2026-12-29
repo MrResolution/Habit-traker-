@@ -20,7 +20,8 @@ data class Habit(
     val createdTimestamp: Long = System.currentTimeMillis(),
     val reminderTime: String? = null, // "HH:mm" e.g., "08:00"
     @get:PropertyName("isNotificationEnabled") @set:PropertyName("isNotificationEnabled") var isNotificationEnabled: Boolean = false,
-    val lastCompletedDate: String? = null // "yyyy-MM-dd" of last check-in to compute streaks
+    val lastCompletedDate: String? = null, // "yyyy-MM-dd" of last check-in to compute streaks
+    val goalAmount: Int = 0 // 0 = what the name says, HabitGoal.PLAIN = just a tick, else chosen by the user (see HabitGoal)
 )
 
 @IgnoreExtraProperties

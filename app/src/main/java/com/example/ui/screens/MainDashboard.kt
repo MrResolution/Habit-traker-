@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -13,16 +17,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
@@ -48,25 +45,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.Habit
-import com.example.data.HabitLog
-import com.example.data.StreakMilestone
 import com.example.ui.HabitViewModel
 import com.example.data.LeaderboardEntry
-import com.example.data.ThemeMode
 import com.example.data.ThemePreferences
-import com.example.ui.components.CategoryDonutChart
+import androidx.compose.ui.geometry.Rect
+import com.example.data.Days
+import com.example.data.OpenToday
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.example.ui.cards.CardActions
+import com.example.ui.cards.GoalDialog
+import com.example.ui.cards.WeekOfPaws
+import com.example.ui.celebration.FoxCelebrationOverlay
+import com.example.ui.celebration.areAnimationsEnabled
 import androidx.compose.runtime.Immutable
-import com.example.ui.components.MonthlyHeatmapGrid
-import com.example.ui.components.WeeklyTrendChart
-import com.example.ui.components.SkeletonChartCard
-import com.example.ui.components.SkeletonHabitCard
-import com.example.ui.components.SkeletonHeaderSection
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
@@ -81,14 +78,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.example.ui.components.AnimatedCheckmark
-import com.example.ui.components.ConfettiBurst
 import com.example.ui.components.FloatingLabel
 import com.example.ui.components.RingBurst
 import com.example.ui.components.RollingNumberText
 import com.example.ui.components.animatedCount
 import com.example.ui.components.pressScale
-import com.example.ui.components.staggeredEntrance
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -99,6 +95,9 @@ import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.StreakRose
 import java.text.SimpleDateFormat
 import java.util.*
+
+private const val DOWNLOAD_PAGE = "https://github.com/MrResolution/Habit-traker-/releases/latest"
+private const val PRIVACY_POLICY = "https://github.com/MrResolution/Habit-traker-/blob/main/PRIVACY_POLICY.md"
 
 @Immutable
 class ImmutableListWrapper<T>(private val delegate: List<T>) : List<T> by delegate
@@ -145,8 +144,10 @@ fun MainDashboard(
     viewModel: HabitViewModel,
     modifier: Modifier = Modifier,
     onLogout: () -> Unit = {},
-    userName: String = "User",
-    themePreferences: ThemePreferences
+    userName: String = "",
+    themePreferences: ThemePreferences,
+    /** Set while the app is used without an account; opens the sign-up. */
+    onSignIn: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val triggerHaptic = rememberHapticTrigger()
@@ -171,13 +172,36 @@ fun MainDashboard(
         if (previous != null && logs.size > previous) avatarCelebrateKey++
         lastLogCount = logs.size
     }
+    val celebration by viewModel.celebration.collectAsState()
+    val progress by viewModel.progress.collectAsState()
+    var habitToSetGoal by remember { mutableStateOf<Habit?>(null) }
+    val isSoundEnabled by themePreferences.isSoundEnabled.collectAsState()
+    val isCelebrationEnabled by themePreferences.isCelebrationEnabled.collectAsState()
+    // Where each card is on screen, so that the celebration can grow out of the one that was tapped
+    val cardBounds = remember { mutableMapOf<Int, Rect>() }
 
     val stableHabits = remember(habits) { ImmutableListWrapper(habits) }
     val stableLogs = remember(logs) { ImmutableListWrapper(logs) }
+    val stableProgress = remember(progress) { ImmutableListWrapper(progress) }
     val stableMilestones = remember(milestones) { ImmutableListWrapper(milestones) }
     val stableLeaderboardEntries = remember(leaderboardEntries) { ImmutableListWrapper(leaderboardEntries) }
     var activeTab by rememberSaveable { mutableStateOf("today") } // "today", "charts", "leaderboard", "manage"
-    var showAddHabitDialog by rememberSaveable { mutableStateOf(false) }
+    // Pages over the tabs, the last one on top: "new", "points", "habit:3" or "edit:3"
+    var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun open(page: String) { pages = pages + page }
+    fun back() { pages = pages.dropLast(1) }
+    BackHandler(enabled = pages.isNotEmpty()) { back() }
+
+    val userId = Firebase.auth.currentUser?.uid
+    val isOnLeaderboard by themePreferences.isOnLeaderboard.collectAsState()
+    val hasBoardEntry = userId != null && leaderboardEntries.any { it.userId == userId }
+    val today = remember(selectedDate, logs) { Days.of(System.currentTimeMillis()) }
+    val openToday by produceState(OpenToday(0, 0), habits, logs, milestones, today) {
+        value = OpenToday.of(habits, logs, milestones, today)
+    }
+    val openLink = { url: String ->
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: ActivityNotFoundException) { }
+    }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     var showAvatarEditor by rememberSaveable { mutableStateOf(false) }
 
@@ -212,18 +236,27 @@ fun MainDashboard(
         hasNotificationPermission = isGranted
     }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+    // Ask only when there is something to remind of: people who chose no reminders are left alone.
+    val hasReminders = habits.any { it.isNotificationEnabled }
+    LaunchedEffect(hasReminders) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hasReminders &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        // A screen reader must not read what a page covers
+        modifier = Modifier.fillMaxSize().then(if (pages.isEmpty()) Modifier else Modifier.clearAndSetSemantics { }),
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Settings starts with the user's own panel
+                    if (activeTab == "manage") Text(
+                        "Settings", fontWeight = FontWeight.Bold, fontSize = 26.sp, color = MaterialTheme.colorScheme.onSurface
+                    ) else Row(verticalAlignment = Alignment.CenterVertically) {
                         com.example.ui.avatar.AvatarView(
                             encodedConfig = avatarConfig,
                             legacyIndex = avatarIndex,
@@ -239,80 +272,27 @@ fun MainDashboard(
                         Spacer(modifier = Modifier.width(12.dp))
                         
                         Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Hi, $userName",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .background(NeonPurple.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "Lvl ${scoreBreakdown.levelInfo.level}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NeonPurple
-                                    )
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Default.LocalFireDepartment,
-                                    contentDescription = "Streak",
-                                    tint = StreakRose,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                val totalStreak = animatedCount(overallDailyStreak.first)
-                                val displayedScore = animatedCount(scoreBreakdown.totalScore, durationMillis = 800)
-                                Text(
-                                    text = "$totalStreak Day Streak • $displayedScore pts",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = if (userName.isBlank()) "Hi there" else "Hi, $userName",
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val displayedScore = animatedCount(scoreBreakdown.totalScore, durationMillis = 800)
+                            Text(
+                                text = if (activeTab == "today") formatLongDate(selectedDate)
+                                else "Level ${scoreBreakdown.levelInfo.level}, $displayedScore points",
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 },
                 actions = {
-                    AnimatedVisibility(
-                        visible = activeTab == "today",
-                        enter = scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)) + fadeIn(),
-                        exit = scaleOut(tween(120)) + fadeOut(tween(120))
-                    ) {
-                        val addInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .size(40.dp)
-                                .pressScale(addInteraction, pressedScale = 0.88f)
-                                .clip(CircleShape)
-                                .background(NeonPurple.copy(alpha = 0.16f))
-                                .clickable(
-                                    interactionSource = addInteraction,
-                                    indication = null,
-                                    role = Role.Button
-                                ) {
-                                    triggerHaptic(40L)
-                                    showAddHabitDialog = true
-                                }
-                                .testTag("add_habit_top_bar_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "Add Habit",
-                                tint = NeonPurple
-                            )
-                        }
-                    }
+                    if (activeTab != "manage") StreakPill(animatedCount(overallDailyStreak.first), Modifier.padding(end = 12.dp))
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -374,8 +354,6 @@ fun MainDashboard(
                 .padding(innerPadding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            val isSoundEnabled by themePreferences.isSoundEnabled.collectAsState()
-
             AnimatedContent(
                 targetState = activeTab,
                 transitionSpec = {
@@ -392,10 +370,26 @@ fun MainDashboard(
             ) { tab ->
             when (tab) {
                 "today" -> {
-                    val onToggle = remember(viewModel, selectedDate) {
-                        { habitId: Int -> viewModel.toggleHabitCompletion(habitId, selectedDate) }
+                    val celebrate = isCelebrationEnabled && areAnimationsEnabled(context)
+                    val onToggle = remember(viewModel, selectedDate, celebrate) {
+                        { habitId: Int -> viewModel.toggleHabitCompletion(habitId, selectedDate, celebrate) }
                     }
-                    val onAddClick = remember { { showAddHabitDialog = true } }
+                    val cardActions = remember(viewModel, selectedDate, celebrate) {
+                        CardActions(
+                            add = { habit, amount -> viewModel.addProgress(habit, selectedDate, amount, celebrate) },
+                            startTimer = { viewModel.startTimer(it, selectedDate) },
+                            pauseTimer = { viewModel.pauseTimer(it, selectedDate) },
+                            finish = { viewModel.finishHabit(it, selectedDate, celebrate) },
+                            undo = { viewModel.toggleHabitCompletion(it.id, selectedDate) },
+                            wakeUp = { viewModel.wakeUp(it) },
+                            rateNight = { habit, slept, rating -> viewModel.rateNight(habit, selectedDate, slept, rating, celebrate) },
+                            editGoal = { habitToSetGoal = it }
+                        )
+                    }
+                    val onCardPositioned = remember(cardBounds) {
+                        { habitId: Int, bounds: Rect -> cardBounds[habitId] = bounds }
+                    }
+                    val onAddClick = remember { { open("new") } }
                     val onRequestPermission = remember(permissionLauncher) {
                         {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -407,59 +401,73 @@ fun MainDashboard(
                         habits = stableHabits,
                         logs = stableLogs,
                         selectedDate = selectedDate,
-                        hasPermission = hasNotificationPermission,
+                        hasPermission = hasNotificationPermission || !hasReminders,
                         onRequestPermission = onRequestPermission,
                         onToggle = onToggle,
                         onAddClick = onAddClick,
+                        onSelectDate = viewModel::setSelectedDate,
+                        dayStreak = overallDailyStreak.first,
                         isLoading = isLoading,
-                        isSoundEnabled = isSoundEnabled
+                        isSoundEnabled = isSoundEnabled,
+                        isCelebrating = celebrate,
+                        isCelebrationShowing = celebration != null,
+                        onCardPositioned = onCardPositioned,
+                        progress = stableProgress,
+                        cardActions = cardActions
                     )
                 }
-                "charts" -> ChartsTab(
+                "charts" -> InsightsTab(
                     habits = stableHabits,
                     logs = stableLogs,
+                    progress = stableProgress,
                     milestones = stableMilestones,
-                    isLoading = isLoading
+                    dayStreak = overallDailyStreak.first,
+                    onOpenHabit = { open("habit:${it.id}") },
+                    onSetGoal = viewModel::setGoal,
+                    isLoading = isLoading,
+                    today = today
                 )
-                "leaderboard" -> LeaderboardTab(
+                "leaderboard" -> if (onSignIn != null) LeaderboardSignIn(onSignIn) else LeaderboardTab(
                     leaderboardEntries = stableLeaderboardEntries,
                     isLoading = isLoading,
                     pendingRankPromotion = pendingRankPromotion,
                     currentSelectedAvatarIndex = avatarIndex,
-                    onPromotionAnimationComplete = { viewModel.clearRankPromotion() }
+                    onPromotionAnimationComplete = { viewModel.clearRankPromotion() },
+                    currentUserId = userId,
+                    isJoined = isOnLeaderboard,
+                    userName = userName,
+                    score = scoreBreakdown.totalScore,
+                    dayStreak = overallDailyStreak.first,
+                    openToday = openToday,
+                    onJoin = { viewModel.setOnLeaderboard(true) },
+                    onOpenPoints = { open("points") },
+                    onSharing = { activeTab = "manage" },
+                    onInvite = {
+                        val invitation = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, "Let’s keep our habits together. This is the app: $DOWNLOAD_PAGE")
+                        context.startActivity(Intent.createChooser(invitation, "Invite a friend"))
+                    }
                 )
-                "manage" -> {
-                    val onToggleNotification = remember(viewModel) {
-                        { habit: Habit, isEnabled: Boolean -> viewModel.updateHabit(habit.copy(isNotificationEnabled = isEnabled)) }
-                    }
-                    val onUpdateHabit = remember(viewModel) {
-                        { habit: Habit -> viewModel.updateHabit(habit) }
-                    }
-                    val onDelete = remember(viewModel) {
-                        { habit: Habit -> viewModel.deleteHabit(habit) }
-                    }
-                    ManageTab(
-                        habits = stableHabits,
-                        onToggleNotification = onToggleNotification,
-                        onUpdateHabit = onUpdateHabit,
-                        onDelete = onDelete,
-                        themePreferences = themePreferences
-                    )
-                }
+                "manage" -> SettingsTab(
+                    habits = stableHabits,
+                    themePreferences = themePreferences,
+                    userName = userName,
+                    onOpenProfile = { showProfileSheet = true },
+                    onOpenHabit = { open("edit:${it.id}") },
+                    onAddHabit = { open("new") },
+                    onPrivacyPolicy = { openLink(PRIVACY_POLICY) },
+                    onSignIn = onSignIn,
+                    isOnLeaderboard = isOnLeaderboard || hasBoardEntry,
+                    onLeaderboardChoice = if (onSignIn == null) viewModel::setOnLeaderboard else null
+                )
             }
             }
 
-            if (showAddHabitDialog) {
-                val onDismiss = remember { { showAddHabitDialog = false } }
-                val onConfirm = remember(viewModel) {
-                    { name: String, desc: String, category: String, freq: String, target: Int, reminder: String?, notifEnabled: Boolean ->
-                        viewModel.addHabit(name, desc, category, freq, target, reminder, notifEnabled)
-                        showAddHabitDialog = false
-                    }
-                }
-                AddHabitDialog(
-                    onDismiss = onDismiss,
-                    onConfirm = onConfirm
+            habitToSetGoal?.let { habit ->
+                GoalDialog(
+                    habit = habit,
+                    onConfirm = { viewModel.setGoal(habit, it); habitToSetGoal = null },
+                    onDismiss = { habitToSetGoal = null }
                 )
             }
 
@@ -476,6 +484,7 @@ fun MainDashboard(
                             showProfileSheet = false
                             showAvatarEditor = true
                         },
+                        onSignIn = onSignIn?.let { { showProfileSheet = false; it() } },
                         onLogout = {
                             showProfileSheet = false
                             onLogout()
@@ -504,6 +513,48 @@ fun MainDashboard(
             onDismiss = { showAvatarEditor = false }
         )
     }
+
+        AnimatedContent(
+            targetState = pages.lastOrNull(),
+            transitionSpec = {
+                (fadeIn(tween(200)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 14 }) togetherWith fadeOut(tween(150))
+            },
+            label = "page"
+        ) { page ->
+            val habit = page?.substringAfter(':', "")?.toIntOrNull()?.let { id -> habits.firstOrNull { it.id == id } }
+            when {
+                page == "new" -> NewHabitPage(
+                    onAdd = { new ->
+                        viewModel.addHabit(
+                            new.name, "", new.category, new.frequency, 1, new.reminderTime, new.isNotificationEnabled, new.goalAmount
+                        )
+                    },
+                    onDone = { pages = emptyList(); activeTab = "today" },
+                    onClose = ::back
+                )
+                page == "points" -> PointsPage(scoreBreakdown, habits, logs.size, milestones, openToday, ::back)
+                habit != null && page.startsWith("habit:") -> HabitInsightsPage(
+                    habit, logs, progress, today, onEdit = { open("edit:${habit.id}") }, onBack = ::back
+                )
+                habit != null -> EditHabitPage(
+                    habit = habit,
+                    daysDone = logs.count { it.habitId == habit.id },
+                    onSave = { viewModel.saveHabit(it); back() },
+                    onDelete = { viewModel.deleteHabit(habit); pages = emptyList() },
+                    onBack = ::back
+                )
+            }
+        }
+
+        celebration?.let { current ->
+            FoxCelebrationOverlay(
+                celebration = current,
+                origin = cardBounds[current.habitId],
+                isSoundEnabled = isSoundEnabled,
+                onFinished = { viewModel.clearCelebration() }
+            )
+        }
+    }
 }
 
 /** Navigation icon that gives a small spring "hop" when its tab becomes selected. */
@@ -528,161 +579,24 @@ fun BouncyNavIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, content
     )
 }
 
-@Composable
-fun TodayTab(
-    habits: ImmutableListWrapper<Habit>,
-    logs: ImmutableListWrapper<HabitLog>,
-    selectedDate: String,
-    hasPermission: Boolean,
-    onRequestPermission: () -> Unit,
-    onToggle: (Int) -> Unit,
-    onAddClick: () -> Unit,
-    isLoading: Boolean = false,
-    isSoundEnabled: Boolean = true
-) {
-    if (isLoading) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
-        ) {
-            item {
-                SkeletonHeaderSection()
-            }
-            items(4) {
-                SkeletonHabitCard()
-            }
-        }
-        return
-    }
-
-    val logsToday = remember(logs, selectedDate) { logs.filter { it.date == selectedDate } }
-    val completedIds = remember(logsToday) { logsToday.map { it.habitId }.toSet() }
-
-    val totalHabits = habits.size
-    val completedCount = remember(habits, completedIds) { habits.count { completedIds.contains(it.id) } }
-    val completionPercent = if (totalHabits > 0) (completedCount.toFloat() / totalHabits) else 0f
-
-    // Celebrate with confetti the moment the last habit of the day is checked off
-    // (not when the screen simply opens on an already-finished day).
-    var confettiTrigger by remember { mutableIntStateOf(0) }
-    var previousCompletedCount by remember(selectedDate) { mutableIntStateOf(completedCount) }
-    LaunchedEffect(completedCount, totalHabits) {
-        if (totalHabits > 0 && completedCount == totalHabits && previousCompletedCount < totalHabits) {
-            confettiTrigger++
-        }
-        previousCompletedCount = completedCount
-    }
-
-    // Cards slide in one after another only when the tab first appears, not while scrolling.
-    var playEntrance by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        delay(900)
-        playEntrance = false
-    }
-
-    val friendlyDate = remember(selectedDate) { formatFriendlyDate(selectedDate) }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        // Hero Header Panel (Custom-drawn vector-like look)
-        item {
-            HeaderSection(
-                completionPercent = completionPercent,
-                completedCount = completedCount,
-                totalHabits = totalHabits,
-                selectedDate = selectedDate,
-                modifier = Modifier.staggeredEntrance(index = 0, enabled = playEntrance)
-            )
-        }
-
-        // Notification Permission Prompt Card
-        if (!hasPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            item {
-                PermissionPromptCard(onRequestPermission = onRequestPermission)
-            }
-        }
-
-        // Habits List Section Title
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Daily Goals",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = friendlyDate,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // List of Habits
-        if (habits.isEmpty()) {
-            item {
-                EmptyStateCard(onAddClick = onAddClick)
-            }
-        } else {
-            itemsIndexed(habits, key = { _, habit -> habit.id }) { index, habit ->
-                val isCompleted = completedIds.contains(habit.id)
-                val isAllCompletedAfterThis = completedCount + 1 == totalHabits && !isCompleted
-                Box(
-                    modifier = Modifier
-                        // Smoothly animates cards moving when a habit is added or removed.
-                        .animateItem()
-                        .staggeredEntrance(index = index + 1, enabled = playEntrance)
-                ) {
-                    HabitItemCard(
-                        habit = habit,
-                        isCompleted = isCompleted,
-                        onToggle = onToggle,
-                        isSoundEnabled = isSoundEnabled,
-                        isAllCompletedAfterThis = isAllCompletedAfterThis
-                    )
-                }
-            }
-        }
-    }
-
-    ConfettiBurst(
-        trigger = confettiTrigger,
-        colors = listOf(NeonPurple, CyberTeal, StreakRose, Color(0xFFFFC857), Color.White)
-    )
-    }
+/** Monday to Sunday around this day. */
+internal fun weekOf(dateStr: String): List<String> {
+    val format = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+    val day = java.util.Calendar.getInstance()
+    try { format.parse(dateStr)?.let { day.time = it } } catch (_: java.text.ParseException) { }
+    val sinceMonday = (day.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+    day.add(java.util.Calendar.DAY_OF_YEAR, -sinceMonday)
+    return List(7) { format.format(day.time).also { day.add(java.util.Calendar.DAY_OF_YEAR, 1) } }
 }
 
-/** "Today · Mon, 14 Dec", "Yesterday · Sun, 13 Dec", or "Fri, 11 Dec" for other days. */
-fun formatFriendlyDate(dateStr: String): String {
-    return try {
-        val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val date = keyFormat.parse(dateStr) ?: return dateStr
-        val pretty = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(date)
-        val today = keyFormat.format(Date())
-        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val yesterday = keyFormat.format(cal.time)
-        when (dateStr) {
-            today -> "Today · $pretty"
-            yesterday -> "Yesterday · $pretty"
-            else -> pretty
-        }
-    } catch (_: Exception) {
-        dateStr
-    }
+/** "Sunday, 27 December" */
+internal fun formatLongDate(dateStr: String): String {
+    val date = try {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr)
+    } catch (_: java.text.ParseException) {
+        null
+    } ?: return dateStr
+    return SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(date)
 }
 
 @Composable
@@ -748,7 +662,12 @@ fun HeaderSection(
     completedCount: Int,
     totalHabits: Int,
     selectedDate: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    height: androidx.compose.ui.unit.Dp = 168.dp,
+    /** A plain ground instead of the gradient, while nobody holds the panel. */
+    ground: Color? = null,
+    /** What the panel shows while nobody holds it; the day's progress if null. */
+    resting: (@Composable () -> Unit)? = null
 ) {
     val is100Percent = completionPercent >= 1.0f && totalHabits > 0
     val view = LocalView.current
@@ -886,6 +805,8 @@ fun HeaderSection(
                 animColor3.copy(alpha = 0.55f)
             )
         )
+    } else if (ground != null) {
+        androidx.compose.ui.graphics.SolidColor(ground)
     } else if (is100Percent) {
         Brush.linearGradient(
             colors = listOf(
@@ -905,7 +826,7 @@ fun HeaderSection(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(168.dp)
+            .height(height)
             .clip(RoundedCornerShape(24.dp))
             .background(cardBrush)
             .border(
@@ -1060,6 +981,8 @@ fun HeaderSection(
                         )
                     }
                 }
+            } else if (!isHolding && resting != null) {
+                resting()
             } else if (!isHolding) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
@@ -1104,7 +1027,7 @@ fun HeaderSection(
                             )
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "${(animatedCompletionPercent * 100).toInt()}%",
+                                    text = "${(animatedCompletionPercent * 100).toInt().coerceIn(0, 100)}%",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 19.sp,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -1242,7 +1165,9 @@ fun HabitItemCard(
     isCompleted: Boolean,
     onToggle: (Int) -> Unit,
     isSoundEnabled: Boolean = true,
-    isAllCompletedAfterThis: Boolean = false
+    isAllCompletedAfterThis: Boolean = false,
+    week: List<Boolean>? = null,
+    today: Int = -1
 ) {
     val context = LocalContext.current
     val soundManager = remember(context) { com.example.util.SoundManager.getInstance(context) }
@@ -1357,8 +1282,7 @@ fun HabitItemCard(
         animationSpec = tween(durationMillis = 250),
         label = "checkboxRing"
     )
-    val pointsPerCompletion = (if (habit.frequency.equals("Weekly", ignoreCase = true)) 30 else 10) *
-        habit.targetCount.coerceAtLeast(1)
+    val pointsPerCompletion = com.example.data.ScoringEngine.pointsPerCompletion(habit)
 
     val interactionSource = remember { MutableInteractionSource() }
     val onCardToggle = {
@@ -1520,6 +1444,7 @@ fun HabitItemCard(
                         )
                     }
                 }
+                if (week != null) WeekOfPaws(week, today, isCompleted, Modifier.padding(top = 8.dp))
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -1562,1343 +1487,11 @@ fun HabitItemCard(
 }
 
 @Composable
-fun ChartsTab(
-    habits: ImmutableListWrapper<Habit>,
-    logs: ImmutableListWrapper<HabitLog>,
-    milestones: ImmutableListWrapper<StreakMilestone>,
-    isLoading: Boolean = false
-) {
-    if (isLoading) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
-        ) {
-            items(3) {
-                SkeletonChartCard()
-            }
-        }
-        return
-    }
-    val totalHabits = habits.size
-    val totalLogs = logs.size
-    val context = LocalContext.current
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-
-
-
-    val categoryCounts = remember(habits) { habits.groupBy { it.category }.mapValues { it.value.size } }
-    val maxStreak = remember(habits) { if (habits.isNotEmpty()) habits.maxOf { it.bestStreak } else 0 }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            Column {
-                Text(
-                    text = "Habit Insights",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Unlock details of your consistency and milestones.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-
-
-        // Stats Row Cards
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Icon(Icons.Default.Stars, contentDescription = null, tint = CyberTeal)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Total Logged", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("$totalLogs times", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = StreakRose)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("Best Streak", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("$maxStreak Days", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-        }
-
-        // 1. Weekly performance trend cubic Bézier chart
-        item {
-            WeeklyTrendChart(logs = logs, habitCount = totalHabits)
-        }
-
-        // 2. Category Donut Chart
-        item {
-            CategoryDonutChart(categories = categoryCounts)
-        }
-
-        // 3. GitHub style consistency heatmap
-        item {
-            MonthlyHeatmapGrid(logs = logs)
-        }
-
-        // 4. Streak Milestones Section Title
-        item {
-            Column(modifier = Modifier.padding(top = 8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEvents,
-                        contentDescription = "Milestones",
-                        tint = NeonPurple,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        text = "Streak Milestones",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Text(
-                    text = "Celebrate your discipline by unlocking milestone achievements.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // 5. Streak Milestones List
-        if (milestones.isEmpty()) {
-            item {
-                Text(
-                    text = "Initializing milestones...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            items(milestones, key = { it.milestoneId }) { milestone ->
-                MilestoneItemCard(milestone = milestone, currentBestStreak = maxStreak)
-            }
-        }
-    }
-}
-
-@Composable
-fun MilestoneItemCard(milestone: StreakMilestone, currentBestStreak: Int) {
-    val isAchieved = milestone.isAchieved
-    val target = milestone.targetStreak
-    val progress = if (isAchieved) 1f else (currentBestStreak.toFloat() / target).coerceAtMost(1f)
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isAchieved) NeonPurple.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("milestone_card_${milestone.milestoneId}")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Trophy Badge Icon
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isAchieved) {
-                            Brush.linearGradient(listOf(NeonPurple, CyberTeal))
-                        } else {
-                            Brush.linearGradient(listOf(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)))
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isAchieved) Icons.Default.EmojiEvents else Icons.Default.Lock,
-                    contentDescription = if (isAchieved) "Unlocked" else "Locked",
-                    tint = if (isAchieved) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = milestone.name,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    
-                    if (isAchieved) {
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    brush = Brush.linearGradient(listOf(CyberTeal.copy(alpha = 0.2f), NeonPurple.copy(alpha = 0.2f))),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "UNLOCKED",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CyberTeal
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "$currentBestStreak/$target Days",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Text(
-                    text = milestone.description,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-
-                if (!isAchieved) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = NeonPurple,
-                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
-                    )
-                } else if (!milestone.achievedDate.isNullOrEmpty()) {
-                    Text(
-                        text = "Unlocked on ${milestone.achievedDate}",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ManageTab(
-    habits: ImmutableListWrapper<Habit>,
-    onToggleNotification: (Habit, Boolean) -> Unit,
-    onUpdateHabit: (Habit) -> Unit,
-    onDelete: (Habit) -> Unit,
-    themePreferences: ThemePreferences
-) {
-    val triggerHaptic = rememberHapticTrigger()
-    var habitToEditTime by remember { mutableStateOf<Habit?>(null) }
-    var habitToDelete by remember { mutableStateOf<Habit?>(null) }
-
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            Column {
-                Text(
-                    text = "App Appearance",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Customize your visual experience.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                val currentTheme by themePreferences.themeMode.collectAsState()
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ThemeMode.values().forEach { mode ->
-                        val isSelected = currentTheme == mode
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isSelected) NeonPurple else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
-                                )
-                                .clickable {
-                                    triggerHaptic(40L)
-                                    themePreferences.setThemeMode(mode)
-                                }
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = mode.name.lowercase().replaceFirstChar { it.uppercase() },
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(4.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-            Spacer(modifier = Modifier.height(4.dp))
-            val isSoundEnabled by themePreferences.isSoundEnabled.collectAsState()
-            Column {
-                Text(
-                    text = "Audio & Feedback",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Sound effects and tactile feedback settings.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(NeonPurple.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Sound Effects",
-                                    tint = NeonPurple,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Task Sound Effects (SFX)",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Play audio feedback when checking off tasks",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = isSoundEnabled,
-                            onCheckedChange = { enabled ->
-                                triggerHaptic(40L)
-                                themePreferences.setSoundEnabled(enabled)
-                            },
-                            modifier = Modifier.testTag("sfx_toggle_switch")
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-            Spacer(modifier = Modifier.height(8.dp))
-            Column {
-                Text(
-                    text = "Habit Settings",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Configure your scheduled goals. Swipe left to delete, swipe right or tap time to edit reminder.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        if (habits.isEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "No active habits to manage.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-        } else {
-            items(habits, key = { it.id }) { habit ->
-                val dismissState = rememberSwipeToDismissBoxState(
-                    confirmValueChange = { dismissValue ->
-                        if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
-                            triggerHaptic(80L)
-                            habitToDelete = habit
-                        } else if (dismissValue == SwipeToDismissBoxValue.StartToEnd) {
-                            triggerHaptic(50L)
-                            habitToEditTime = habit
-                        }
-                        false
-                    }
-                )
-
-                SwipeToDismissBox(
-                    state = dismissState,
-                    enableDismissFromStartToEnd = true,
-                    enableDismissFromEndToStart = true,
-                    modifier = Modifier.testTag("manage_swipe_${habit.id}"),
-                    backgroundContent = {
-                        val color = when (dismissState.dismissDirection) {
-                            SwipeToDismissBoxValue.EndToStart -> StreakRose
-                            SwipeToDismissBoxValue.StartToEnd -> CyberTeal
-                            else -> Color.Transparent
-                        }
-                        val alignment = when (dismissState.dismissDirection) {
-                            SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
-                            else -> Alignment.CenterEnd
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(color)
-                                .padding(horizontal = 20.dp),
-                            contentAlignment = alignment
-                        ) {
-                            if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit Reminder",
-                                        tint = Color.White
-                                    )
-                                    Text(
-                                        text = "Swipe to edit time",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            } else if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Swipe to delete",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete",
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                ) {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = habit.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = habit.category,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            triggerHaptic(40L)
-                                            habitToEditTime = habit
-                                        }
-                                        .padding(vertical = 4.dp, horizontal = 4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Notifications,
-                                        contentDescription = null,
-                                        tint = CyberTeal,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = "Daily Reminder",
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
-                                        )
-                                        if (habit.reminderTime != null) {
-                                            val parseFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                                            val displayFormat = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault())
-                                            val formattedTimes = habit.reminderTime.split(",").map { t ->
-                                                try {
-                                                    parseFormat.parse(t)?.let { displayFormat.format(it) } ?: t
-                                                } catch (e: Exception) { t }
-                                            }.joinToString(", ")
-                                            Text(
-                                                text = "Set for $formattedTimes",
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        } else {
-                                            Text(
-                                                text = "No reminder time set",
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Switch(
-                                    checked = habit.isNotificationEnabled,
-                                    onCheckedChange = { enabled ->
-                                        triggerHaptic(40L)
-                                        onToggleNotification(habit, enabled)
-                                    },
-                                    modifier = Modifier.testTag("manage_switch_${habit.id}")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (habitToEditTime != null) {
-        EditReminderSheet(
-            initialReminderTime = habitToEditTime!!.reminderTime,
-            onDismiss = { habitToEditTime = null },
-            onConfirm = { newTime ->
-                onUpdateHabit(habitToEditTime!!.copy(reminderTime = newTime))
-                habitToEditTime = null
-            }
-        )
-    }
-
-    if (habitToDelete != null) {
-        DeleteHabitDialog(
-            habitName = habitToDelete!!.name,
-            onConfirm = {
-                onDelete(habitToDelete!!)
-                habitToDelete = null
-            },
-            onDismiss = { habitToDelete = null }
-        )
-    }
-}
-
-@Composable
-fun DeleteHabitDialog(
-    habitName: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var inputText by remember { mutableStateOf("") }
-    val isMatch = inputText.trim().equals(habitName, ignoreCase = true)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Delete Habit") },
-        text = {
-            Column {
-                Text("To confirm deletion, please type the habit name:")
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = habitName,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                enabled = isMatch,
-                colors = ButtonDefaults.buttonColors(containerColor = StreakRose)
-            ) {
-                Text("Delete")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AddHabitDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, description: String, category: String, frequency: String, targetCount: Int, reminderTime: String?, isNotificationEnabled: Boolean) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Health") }
-    var customCategory by remember { mutableStateOf("") }
-    var frequency by remember { mutableStateOf("Daily") }
-    var reminderTimes by remember { mutableStateOf(listOf<String>()) }
-    var currentReminderHour by remember { mutableStateOf("08") }
-    var currentReminderMinute by remember { mutableStateOf("00") }
-    var currentAmPm by remember { mutableStateOf("AM") }
-    var isNotificationEnabled by remember { mutableStateOf(false) }
-
-    val categoriesWithIcons = listOf(
-        Triple("Health", "", "Health"),
-        Triple("Fitness", "", "Fitness"),
-        Triple("Mindfulness", "", "Mindfulness"),
-        Triple("Productivity", "", "Productivity"),
-        Triple("Custom", "", "Custom")
-    )
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(NeonPurple.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = NeonPurple, modifier = Modifier.size(20.dp))
-                    }
-                    Text(
-                        text = "New Habit",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp).testTag("dialog_cancel_button")) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Name field
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Habit Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("input_habit_name")
-                )
-
-                // Goal/Description field
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Motivating Goal") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("input_habit_description")
-                )
-
-                // Minimalist Category Pills
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Category", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        categoriesWithIcons.forEach { (catKey, emoji, label) ->
-                            val isSelected = category == catKey
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isSelected) NeonPurple else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                                border = if (isSelected) BorderStroke(1.dp, NeonPurple) else null,
-                                modifier = Modifier.clickable { category = catKey }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    if (emoji.isNotEmpty()) {
-                                        Text(emoji, fontSize = 13.sp)
-                                    }
-                                    Text(
-                                        text = label,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = category == "Custom") {
-                    OutlinedTextField(
-                        value = customCategory,
-                        onValueChange = { customCategory = it },
-                        label = { Text("Custom Category Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // Frequency segment
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Frequency", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                            .padding(3.dp)
-                    ) {
-                        listOf("Daily", "Weekly").forEach { freq ->
-                            val isSelected = frequency == freq
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (isSelected) NeonPurple else Color.Transparent)
-                                    .clickable { frequency = freq }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = freq,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Daily Reminder Switch & Time Picker
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("Daily Reminder", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text("Receive push notifications", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = isNotificationEnabled,
-                            onCheckedChange = { isNotificationEnabled = it },
-                            modifier = Modifier.testTag("switch_dialog_notif")
-                        )
-                    }
-
-                    if (isNotificationEnabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Quick Presets
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                listOf(Triple("08:00", "08:00 AM", "08"), Triple("13:00", "01:00 PM", "01"), Triple("20:00", "08:00 PM", "08")).forEach { (t24, label, hStr) ->
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (t24 in reminderTimes) CyberTeal.copy(alpha = 0.2f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable {
-                                                if (t24 !in reminderTimes) reminderTimes = reminderTimes + t24
-                                            }
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = TextAlign.Center,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Added times chips
-                            val parseFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                            val displayFormat = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault())
-                            reminderTimes.forEach { time ->
-                                val displayTime = try {
-                                    parseFormat.parse(time)?.let { displayFormat.format(it) } ?: time
-                                } catch (e: Exception) { time }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(displayTime, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        IconButton(onClick = { reminderTimes = reminderTimes.filter { it != time } }, modifier = Modifier.size(24.dp)) {
-                                            Icon(Icons.Default.Close, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Input fields matching test tags
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedTextField(
-                                    value = currentReminderHour,
-                                    onValueChange = { if (it.length <= 2 && (it.isEmpty() || (it.toIntOrNull() ?: 0) in 0..12)) currentReminderHour = it },
-                                    label = { Text("HH") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.width(68.dp).testTag("input_reminder_hour"),
-                                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                                )
-                                Text(" : ", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-                                OutlinedTextField(
-                                    value = currentReminderMinute,
-                                    onValueChange = { if (it.length <= 2 && (it.isEmpty() || (it.toIntOrNull() ?: 0) in 0..59)) currentReminderMinute = it },
-                                    label = { Text("MM") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.width(68.dp).testTag("input_reminder_minute"),
-                                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clickable { currentAmPm = "AM" }
-                                            .background(if (currentAmPm == "AM") NeonPurple else Color.Transparent)
-                                            .padding(horizontal = 6.dp, vertical = 10.dp)
-                                    ) {
-                                        Text("AM", color = if (currentAmPm == "AM") Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clickable { currentAmPm = "PM" }
-                                            .background(if (currentAmPm == "PM") NeonPurple else Color.Transparent)
-                                            .padding(horizontal = 6.dp, vertical = 10.dp)
-                                    ) {
-                                        Text("PM", color = if (currentAmPm == "PM") Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = { 
-                                        if (currentReminderHour.isNotEmpty() && currentReminderMinute.isNotEmpty()) {
-                                            var hInt = currentReminderHour.toIntOrNull() ?: 8
-                                            if (hInt == 0) hInt = 12
-                                            var h24 = hInt
-                                            if (currentAmPm == "AM" && h24 == 12) h24 = 0
-                                            if (currentAmPm == "PM" && h24 < 12) h24 += 12
-                                            val h = h24.toString().padStart(2, '0')
-                                            val m = currentReminderMinute.padStart(2, '0')
-                                            val formattedTime = "$h:$m"
-                                            if (formattedTime !in reminderTimes) {
-                                                reminderTimes = reminderTimes + formattedTime
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Default.AddCircle, contentDescription = "Add Time", tint = NeonPurple)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            CommitButton(
-                isEnabled = name.isNotBlank(),
-                onCommit = {
-                    if (name.isNotBlank()) {
-                        val finalTimes = if (reminderTimes.isEmpty()) {
-                            var hInt = currentReminderHour.toIntOrNull() ?: 8
-                            if (hInt == 0) hInt = 12
-                            var h24 = hInt
-                            if (currentAmPm == "AM" && h24 == 12) h24 = 0
-                            if (currentAmPm == "PM" && h24 < 12) h24 += 12
-                            val h = h24.toString().padStart(2, '0')
-                            val m = currentReminderMinute.padStart(2, '0')
-                            listOf("$h:$m")
-                        } else {
-                            reminderTimes
-                        }
-                        val reminderTimeStr = if (isNotificationEnabled) finalTimes.joinToString(",") else null
-                        val finalCategory = if (category == "Custom" && customCategory.isNotBlank()) customCategory.trim() else category
-                        onConfirm(name.trim(), description.trim(), finalCategory, frequency, 1, reminderTimeStr, isNotificationEnabled)
-                    }
-                },
-                modifier = Modifier.testTag("dialog_confirm_button")
-            )
-        }
-    }
-}
-
-@Composable
-fun CommitButton(
-    isEnabled: Boolean,
-    onCommit: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val isDark = isSystemInDarkTheme()
-    val vibrator = remember(context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            context.getSystemService(android.os.Vibrator::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-        }
-    }
-
-    val coroutineScope = rememberCoroutineScope()
-    var isHolding by remember { mutableStateOf(false) }
-    var isCommitted by remember { mutableStateOf(false) }
-    var holdProgress by remember { mutableStateOf(0f) }
-
-    // Theme-aware colors
-    val committedBg = if (isDark) Color.White else Color(0xFF1A1A1E)
-    val committedFg = if (isDark) Color(0xFF121214) else Color.White
-    val idleTextColor = Color.White
-    val blobColor = Color.White
-
-    val bgBrush: Brush = if (isCommitted) {
-        SolidColor(committedBg)
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF24242A),
-                Color(0xFF1B2320),
-                Color(0xFF162F26)
-            )
-        )
-    }
-
-    val gestureModifier = if (isEnabled && !isCommitted) {
-        Modifier.pointerInput(Unit) {
-            detectTapGestures(
-                onPress = {
-                    isHolding = true
-                    holdProgress = 0f
-                    val startTime = System.currentTimeMillis()
-                    val holdDuration = 1200L
-                    var completed = false
-
-                    try {
-                        view.isHapticFeedbackEnabled = true
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            val timings = longArrayOf(0, 20, 20)
-                            val amplitudes = intArrayOf(0, 140, 220)
-                            val effect = android.os.VibrationEffect.createWaveform(timings, amplitudes, 0)
-                            vibrator?.vibrate(effect)
-                        }
-                    } catch (_: Exception) {}
-
-                    val job = coroutineScope.launch {
-                        val step = 25L
-                        while (isActive) {
-                            delay(step)
-                            val elapsed = System.currentTimeMillis() - startTime
-                            holdProgress = (elapsed.toFloat() / holdDuration).coerceIn(0f, 1f)
-
-                            if (elapsed % 100L < step) {
-                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                            }
-
-                            if (elapsed >= holdDuration) {
-                                completed = true
-                                holdProgress = 1f
-                                isCommitted = true
-                                try {
-                                    vibrator?.cancel()
-                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                                } catch (_: Exception) {}
-                                isHolding = false
-                                delay(350L)
-                                onCommit()
-                                break
-                            }
-                        }
-                    }
-
-                    try {
-                        awaitRelease()
-                    } finally {
-                        if (!completed) {
-                            job.cancel()
-                            try { vibrator?.cancel() } catch (_: Exception) {}
-                            isHolding = false
-                            holdProgress = 0f
-                        }
-                    }
-                }
-            )
-        }
-    } else {
-        Modifier
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(CircleShape)
-            .background(
-                brush = if (!isEnabled) SolidColor(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) else bgBrush
-            )
-            .then(gestureModifier),
-        contentAlignment = Alignment.Center
-    ) {
-        if (isEnabled && !isCommitted) {
-            // Soft, randomized blurry blobs that bloom and drift as hold progresses
-            val infiniteTransition = rememberInfiniteTransition(label = "blobDrift")
-            val drift by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 4000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "drift"
-            )
-
-            Canvas(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(CircleShape)
-            ) {
-                if (holdProgress > 0f) {
-                    val w = size.width
-                    val h = size.height
-                    val driftRad = Math.toRadians(drift.toDouble())
-                    val p = holdProgress
-
-                    // Blob 1 — starts center-left, drifts gently
-                    val b1x = w * 0.25f + (Math.sin(driftRad) * w * 0.08f).toFloat()
-                    val b1y = h * 0.5f + (Math.cos(driftRad * 1.3) * h * 0.2f).toFloat()
-                    val b1r = w * (0.15f + p * 0.35f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (0.7f * p).coerceAtMost(0.85f)),
-                                Color.White.copy(alpha = (0.35f * p).coerceAtMost(0.5f)),
-                                Color.White.copy(alpha = (0.1f * p).coerceAtMost(0.2f)),
-                                Color.Transparent
-                            ),
-                            center = Offset(b1x, b1y),
-                            radius = b1r
-                        ),
-                        radius = b1r,
-                        center = Offset(b1x, b1y)
-                    )
-
-                    // Blob 2 — starts center, drifts opposite
-                    val b2x = w * 0.5f - (Math.cos(driftRad * 0.7) * w * 0.1f).toFloat()
-                    val b2y = h * 0.5f + (Math.sin(driftRad * 1.1) * h * 0.15f).toFloat()
-                    val b2r = w * (0.1f + p * 0.3f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (0.55f * p).coerceAtMost(0.75f)),
-                                Color.White.copy(alpha = (0.25f * p).coerceAtMost(0.4f)),
-                                Color.Transparent
-                            ),
-                            center = Offset(b2x, b2y),
-                            radius = b2r
-                        ),
-                        radius = b2r,
-                        center = Offset(b2x, b2y)
-                    )
-
-                    // Blob 3 — right side, emerges later
-                    val b3x = w * 0.72f + (Math.sin(driftRad * 1.5) * w * 0.06f).toFloat()
-                    val b3y = h * 0.5f - (Math.cos(driftRad * 0.9) * h * 0.18f).toFloat()
-                    val b3r = w * (0.05f + p * 0.28f)
-                    val b3alpha = ((p - 0.15f) / 0.85f).coerceIn(0f, 1f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (0.6f * b3alpha).coerceAtMost(0.8f)),
-                                Color.White.copy(alpha = (0.2f * b3alpha).coerceAtMost(0.35f)),
-                                Color.Transparent
-                            ),
-                            center = Offset(b3x, b3y),
-                            radius = b3r
-                        ),
-                        radius = b3r,
-                        center = Offset(b3x, b3y)
-                    )
-
-                    // Blob 4 — small accent, top-left drift
-                    val b4x = w * 0.38f + (Math.cos(driftRad * 2.0) * w * 0.07f).toFloat()
-                    val b4y = h * 0.3f + (Math.sin(driftRad * 1.6) * h * 0.12f).toFloat()
-                    val b4r = w * (0.08f + p * 0.18f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (0.45f * p).coerceAtMost(0.6f)),
-                                Color.Transparent
-                            ),
-                            center = Offset(b4x, b4y),
-                            radius = b4r
-                        ),
-                        radius = b4r,
-                        center = Offset(b4x, b4y)
-                    )
-
-                    // Blob 5 — bottom-right, delayed bloom
-                    val b5x = w * 0.62f + (Math.sin(driftRad * 1.2) * w * 0.05f).toFloat()
-                    val b5y = h * 0.65f + (Math.cos(driftRad * 1.8) * h * 0.1f).toFloat()
-                    val b5r = w * (0.04f + p * 0.22f)
-                    val b5alpha = ((p - 0.25f) / 0.75f).coerceIn(0f, 1f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = (0.5f * b5alpha).coerceAtMost(0.7f)),
-                                Color.White.copy(alpha = (0.15f * b5alpha).coerceAtMost(0.25f)),
-                                Color.Transparent
-                            ),
-                            center = Offset(b5x, b5y),
-                            radius = b5r
-                        ),
-                        radius = b5r,
-                        center = Offset(b5x, b5y)
-                    )
-
-                    // Near completion: soft full-width veil
-                    if (p > 0.7f) {
-                        val veilAlpha = ((p - 0.7f) / 0.3f).coerceIn(0f, 1f) * 0.6f
-                        drawRect(
-                            color = Color.White.copy(alpha = veilAlpha),
-                            topLeft = Offset.Zero,
-                            size = size
-                        )
-                    }
-                }
-            }
-        }
-
-        // Single text layer — no overlay mask
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            if (!isEnabled) {
-                Text(
-                    text = "Enter habit name to commit",
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                )
-            } else if (isCommitted) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = committedFg,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Committed",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = committedFg
-                )
-            } else if (isHolding) {
-                Text(
-                    text = "Keep Holding...",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = if (holdProgress > 0.65f) Color(0xFF121214) else idleTextColor
-                )
-            } else {
-                Text(
-                    text = "Hold to Commit",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = idleTextColor
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun ProfileMenuSheetContent(
     themePreferences: ThemePreferences,
     onAvatarSelected: (Int) -> Unit = {},
     onCustomizeAvatar: () -> Unit = {},
+    onSignIn: (() -> Unit)? = null,
     onLogout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2989,7 +1582,21 @@ fun ProfileMenuSheetContent(
 
         Spacer(modifier = Modifier.height(32.dp))
         
-        Button(
+        if (onSignIn != null) {
+            Text(
+                text = "Your habits are only on this phone. With an account, they come back if you change phones.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onSignIn,
+                colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sign_in_button")
+            ) {
+                Text("Create account or sign in", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        } else Button(
             onClick = onLogout,
             colors = ButtonDefaults.buttonColors(containerColor = StreakRose),
             modifier = Modifier
@@ -3003,238 +1610,5 @@ fun ProfileMenuSheetContent(
         }
         
         Spacer(modifier = Modifier.height(32.dp))
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun EditReminderSheet(
-    initialReminderTime: String?,
-    onDismiss: () -> Unit,
-    onConfirm: (String?) -> Unit
-) {
-    val triggerHaptic = rememberHapticTrigger()
-    var reminderTimes by remember { mutableStateOf(initialReminderTime?.split(",")?.filter { it.isNotBlank() } ?: listOf<String>()) }
-    var currentReminderHour by remember { mutableStateOf("08") }
-    var currentReminderMinute by remember { mutableStateOf("00") }
-    var currentAmPm by remember { mutableStateOf("AM") }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(NeonPurple.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Notifications, contentDescription = null, tint = NeonPurple, modifier = Modifier.size(20.dp))
-                    }
-                    Text(
-                        text = "Edit Reminder Time",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Quick Presets
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    listOf(Triple("08:00", "08:00 AM", "08"), Triple("13:00", "01:00 PM", "01"), Triple("20:00", "08:00 PM", "08")).forEach { (t24, label, hStr) ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (t24 in reminderTimes) CyberTeal.copy(alpha = 0.2f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable {
-                                    triggerHaptic(40L)
-                                    if (t24 !in reminderTimes) reminderTimes = reminderTimes + t24
-                                }
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Added times list chips
-                val parseFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                val displayFormat = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault())
-                reminderTimes.forEach { time ->
-                    val displayTime = try {
-                        parseFormat.parse(time)?.let { displayFormat.format(it) } ?: time
-                    } catch (e: Exception) { time }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(displayTime, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            IconButton(onClick = {
-                                triggerHaptic(40L)
-                                reminderTimes = reminderTimes.filter { it != time }
-                            }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "Remove", tint = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-
-                // Time picker inputs
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = currentReminderHour,
-                        onValueChange = { if (it.length <= 2 && (it.isEmpty() || (it.toIntOrNull() ?: 0) in 0..12)) currentReminderHour = it },
-                        label = { Text("HH", fontSize = 10.sp) },
-                        modifier = Modifier.width(68.dp),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                    )
-                    Text(" : ", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
-                    OutlinedTextField(
-                        value = currentReminderMinute,
-                        onValueChange = { if (it.length <= 2 && (it.isEmpty() || (it.toIntOrNull() ?: 0) in 0..59)) currentReminderMinute = it },
-                        label = { Text("MM", fontSize = 10.sp) },
-                        modifier = Modifier.width(68.dp),
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clickable {
-                                    triggerHaptic(40L)
-                                    currentAmPm = "AM"
-                                }
-                                .background(if (currentAmPm == "AM") NeonPurple else Color.Transparent)
-                                .padding(horizontal = 10.dp, vertical = 14.dp)
-                        ) {
-                            Text("AM", color = if (currentAmPm == "AM") Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clickable {
-                                    triggerHaptic(40L)
-                                    currentAmPm = "PM"
-                                }
-                                .background(if (currentAmPm == "PM") NeonPurple else Color.Transparent)
-                                .padding(horizontal = 10.dp, vertical = 14.dp)
-                        ) {
-                            Text("PM", color = if (currentAmPm == "PM") Color.White else MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = { 
-                            if (currentReminderHour.isNotEmpty() && currentReminderMinute.isNotEmpty()) {
-                                triggerHaptic(40L)
-                                var hInt = currentReminderHour.toIntOrNull() ?: 8
-                                if (hInt == 0) hInt = 12
-                                var h24 = hInt
-                                if (currentAmPm == "AM" && h24 == 12) h24 = 0
-                                if (currentAmPm == "PM" && h24 < 12) h24 += 12
-                                val h = h24.toString().padStart(2, '0')
-                                val m = currentReminderMinute.padStart(2, '0')
-                                val formattedTime = "$h:$m"
-                                if (formattedTime !in reminderTimes) {
-                                    reminderTimes = reminderTimes + formattedTime
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(NeonPurple)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Add Time", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        triggerHaptic(40L)
-                        val finalTimes = if (reminderTimes.isEmpty() && currentReminderHour.isNotEmpty() && currentReminderMinute.isNotEmpty()) {
-                            var hInt = currentReminderHour.toIntOrNull() ?: 8
-                            if (hInt == 0) hInt = 12
-                            var h24 = hInt
-                            if (currentAmPm == "AM" && h24 == 12) h24 = 0
-                            if (currentAmPm == "PM" && h24 < 12) h24 += 12
-                            val h = h24.toString().padStart(2, '0')
-                            val m = currentReminderMinute.padStart(2, '0')
-                            listOf("$h:$m")
-                        } else {
-                            reminderTimes
-                        }
-                        onConfirm(if (finalTimes.isEmpty()) null else finalTimes.joinToString(","))
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text("Save Reminder Time", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
     }
 }

@@ -2,6 +2,7 @@ package com.example.data
 
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
@@ -61,7 +62,8 @@ data class CloudBackup(
     val milestones: List<StreakMilestone> = emptyList(),
     val avatarIndex: Int = 1,
     val avatarConfig: String = "",
-    val lastUpdated: Long = 0L
+    val lastUpdated: Long = 0L,
+    val progress: List<HabitProgress> = emptyList()
 )
 
 /**
@@ -80,6 +82,13 @@ class FirestoreRepository {
     }
 
     fun getCurrentUserId(): String? = auth.currentUser?.uid
+
+    /** The signed-in user, now and whenever it changes. */
+    fun userIds(): Flow<String?> = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser?.uid) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
 
     // ─── Leaderboard ────────────────────────────────────────────────────
 
@@ -103,7 +112,32 @@ class FirestoreRepository {
         awaitClose { listener.remove() }
     }
 
-    suspend fun updateUserAvatar(avatarIndex: Int, avatarConfig: String = "") {
+    /** Takes the user off the leaderboard. False if that did not reach the server. */
+    suspend fun leaveLeaderboard(): Boolean {
+        val uid = getCurrentUserId() ?: return true
+        return try {
+            db.collection("leaderboard").document(uid).delete().await()
+            true
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Failed to leave the leaderboard", e)
+            false
+        }
+    }
+
+    /** Remembers the choice with the account, for the next phone. */
+    suspend fun saveLeaderboardChoice(joined: Boolean) {
+        val uid = getCurrentUserId() ?: return
+        try {
+            db.collection("users").document(uid)
+                .set(mapOf("onLeaderboard" to joined), com.google.firebase.firestore.SetOptions.merge()).await()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Failed to save the leaderboard choice", e)
+        }
+    }
+
+    suspend fun updateUserAvatar(avatarIndex: Int, avatarConfig: String = "", isOnLeaderboard: Boolean = true) {
         val uid = getCurrentUserId() ?: return
         try {
             // photoUrl keeps the legacy picture index so older app versions still show something.
@@ -112,7 +146,7 @@ class FirestoreRepository {
                 "avatar" to avatarConfig
             )
             db.collection("users").document(uid).update(updates).await()
-            db.collection("leaderboard").document(uid).update(updates).await()
+            if (isOnLeaderboard) db.collection("leaderboard").document(uid).update(updates).await()
             db.collection("users").document(uid).collection("data").document("backup")
                 .update(mapOf("avatarIndex" to avatarIndex, "avatarConfig" to avatarConfig)).await()
         } catch (e: Exception) {
@@ -215,11 +249,12 @@ class FirestoreRepository {
         logs: List<HabitLog>,
         milestones: List<StreakMilestone>,
         avatarIndex: Int = 1,
-        avatarConfig: String = ""
+        avatarConfig: String = "",
+        progress: List<HabitProgress> = emptyList()
     ): Boolean {
         val uid = getCurrentUserId() ?: return false
         return try {
-            val backup = CloudBackup(habits, logs, milestones, avatarIndex, avatarConfig, System.currentTimeMillis())
+            val backup = CloudBackup(habits, logs, milestones, avatarIndex, avatarConfig, System.currentTimeMillis(), progress)
             db.collection("users").document(uid).collection("data").document("backup").set(backup).await()
             Log.d(TAG, "Successfully backed up user data")
             true

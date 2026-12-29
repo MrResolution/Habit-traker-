@@ -33,6 +33,7 @@
 -keep class com.example.data.CloudBackup { *; }
 -keep class com.example.data.Habit { *; }
 -keep class com.example.data.HabitLog { *; }
+-keep class com.example.data.HabitProgress { *; }
 -keep class com.example.data.StreakMilestone { *; }
 -keep class com.example.data.User { *; }
 -keep class com.example.data.ScoreBreakdown { *; }
