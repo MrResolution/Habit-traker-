@@ -3,8 +3,10 @@ package com.example.widget
 import android.content.Context
 import com.example.data.AppDatabase
 import com.example.data.Habit
+import com.example.data.HabitDao
 import com.example.data.HabitLog
-import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -29,16 +31,15 @@ object WidgetDataProvider {
             todayLogs.any { it.habitId == habitId }
     }
 
-    suspend fun getTodaySnapshot(context: Context): TodaySnapshot {
-        val db = AppDatabase.getDatabase(context)
-        val dao = db.habitDao()
+    /**
+     * Today, and again after every change. A widget has to collect this inside its content: for a while after it was
+     * drawn, Glance answers an update by drawing the same content again, without running provideGlance.
+     */
+    fun today(context: Context): Flow<TodaySnapshot> = today(
+        AppDatabase.getDatabase(context).habitDao(),
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
+    )
 
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val todayStr = sdf.format(Calendar.getInstance().time)
-
-        val habits = dao.getAllHabits().firstOrNull() ?: emptyList()
-        val todayLogs = dao.getLogsForDate(todayStr).firstOrNull() ?: emptyList()
-
-        return TodaySnapshot(habits = habits, todayLogs = todayLogs, todayStr = todayStr)
-    }
+    internal fun today(dao: HabitDao, todayStr: String): Flow<TodaySnapshot> =
+        combine(dao.getAllHabits(), dao.getLogsForDate(todayStr)) { habits, logs -> TodaySnapshot(habits, logs, todayStr) }
 }

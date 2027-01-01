@@ -8,10 +8,14 @@ import com.example.data.Habit
 import com.example.data.HabitLog
 import com.example.data.HabitRepository
 import com.example.data.ScoringEngine
+import com.example.widget.WidgetDataProvider
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34, 37])
 class HabitToggleTest {
 
     private lateinit var db: AppDatabase
@@ -65,6 +69,24 @@ class HabitToggleTest {
         assertEquals(4, saved.streak)
         assertEquals(4, saved.bestStreak)
         assertEquals(day(0), saved.lastCompletedDate)
+    }
+
+    @Test
+    fun aWidgetThatIsAlreadyShown_seesTheToggle() = runBlocking {
+        val id = add("Drink water")
+        var hasToggled = false
+
+        val shown = withTimeout(10_000) {
+            WidgetDataProvider.today(db.habitDao(), day(0)).onEach {
+                if (!hasToggled) {
+                    hasToggled = true
+                    assertEquals(0, it.completedCount)
+                    repository.toggleHabitCompletion(id, day(0))
+                }
+            }.first { it.completedCount == 1 }
+        }
+
+        assertTrue(shown.isHabitCompletedToday(id))
     }
 
     @Test
