@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [36])
+@Config(qualifiers = RobolectricDeviceQualifiers.Pixel8, sdk = [37])
 class AvatarScreenshotTest {
 
     @get:Rule val composeTestRule = createComposeRule()
@@ -144,6 +144,6 @@ class AvatarScreenshotTest {
     fun editorFitsBetweenSystemBars() = checkEditorFitsBetweenBars("src/test/screenshots/avatar_editor_phone.png")
 
     @Test
-    @Config(qualifiers = "w360dp-h600dp-xhdpi", sdk = [36])
+    @Config(qualifiers = "w360dp-h600dp-xhdpi", sdk = [37])
     fun editorFitsOnSmallPhone() = checkEditorFitsBetweenBars("src/test/screenshots/avatar_editor_small_phone.png")
 }

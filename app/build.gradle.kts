@@ -22,12 +22,12 @@ val releaseSigning =
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk { version = release(37) }
 
   defaultConfig {
     applicationId = "com.aistudio.habittracker.uqmznx"
     minSdk = 24
-    targetSdk = 36
+    targetSdk = 37
     versionCode = 4
     versionName = "1.1.2"
 
@@ -123,6 +123,7 @@ dependencies {
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
+  testImplementation(libs.androidx.espresso.core) // Compose brings an older one, which cannot run on Android 17
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

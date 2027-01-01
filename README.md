@@ -67,16 +67,16 @@ com.example/
 - **Persistence:** Android Room SQLite + Google Cloud Firestore
 - **Networking:** Retrofit 2, OkHttp 3, Firebase SDKs
 - **Widgets:** AndroidX Glance
-- **Target OS:** Android 7.0 (API 24) through Android 16 (API 36)
+- **Target OS:** Android 7.0 (API 24) through Android 17 (API 37)
 
 ---
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-- [Android Studio Ladybug (2024.2+)](https://developer.android.com/studio) or newer
+- [Android Studio Panda 3 Patch 1 (2025.3.3)](https://developer.android.com/studio) or newer
 - JDK 17 (or JDK 11 minimum)
-- Android SDK 36 installed via SDK Manager
+- Android SDK 37.0 installed via SDK Manager
 - A Firebase project with Auth and Firestore enabled
 
 ### Installation & Setup

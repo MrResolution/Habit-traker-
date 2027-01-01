@@ -57,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Insights, Board, Settings and the pages behind them. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h850dp-xhdpi")
+@Config(sdk = [34, 37], application = Application::class, qualifiers = "w400dp-h850dp-xhdpi")
 class TabsTest {
 
     @get:Rule
