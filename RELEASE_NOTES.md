@@ -54,6 +54,7 @@ Welcome to the **Habit Tracker** release notes. This document details all user-f
 * **Reminders are on time**: On Android 14 and newer, they could come up to an hour late in a new installation.
 * **Widgets keep up**: A habit ticked on a widget, or in the app, shows on the widget right away.
 * **The clock and battery** can be read on the welcome and sign-in screens in both themes.
+* **A sharper fox**: The fox pictures had ragged edges. They are drawn anew, and the fox sits in the middle during the welcome.
 * **"Enable notifications"** goes away as soon as they are allowed.
 * **Custom avatars in the released app**: Their pictures were missing from release builds.
 * **Streaks update right away**: Checking or unchecking a habit now updates the streak on its card immediately, not the next time the app is opened.

@@ -62,6 +62,7 @@ A comprehensive record of architecture decisions, feature milestones, bug invest
 - **Leaderboard**: Opt-in. Leaving deletes the entry, which needs the `allow delete` rule in `firestore.rules` to be deployed.
 - **Leaderboard listener**: It is started again for every signed-in user. One that was started signed out is refused by the rules and never recovers.
 - **`res/raw/keep.xml`** keeps the avatar layers in release builds. They are looked up by name, so the resource shrinker removed them.
+- **Fox pictures**: `node app-animations/render-poses.mjs` draws them from the code of the fox clips. `fox_pose_*` is trimmed, for small places. `fox_large_*` is for the onboarding, and has the fox in its middle rather than the fox with its tail.
 - **Unit tests need Java 21**: Robolectric cannot run Android 16 or 17 on Java 17. Tests that depend on the Android version run on 14 and 17.
 
 ---

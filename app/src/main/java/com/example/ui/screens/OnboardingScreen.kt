@@ -156,27 +156,27 @@ private class StarterLook(
 private fun lookOf(starter: StarterHabit) = when (starter) {
     StarterHabit.WATER -> StarterLook(
         Icons.Rounded.WaterDrop, Color(0xFFDDF1FD), Color(0xFF0B5F92), "Drink water", "Start with water",
-        "Drink a glass of water, then tap this one", R.drawable.fox_pose_drink, HabitActivity.WATER
+        "Drink a glass of water, then tap this one", R.drawable.fox_large_drink, HabitActivity.WATER
     )
     StarterHabit.READ -> StarterLook(
         Icons.AutoMirrored.Rounded.MenuBook, Color(0xFFFDEBD3), Color(0xFF8F3F06), "Read", "Start with reading",
-        "Read five pages, then tap the book", R.drawable.fox_pose_read, HabitActivity.READING
+        "Read five pages, then tap the book", R.drawable.fox_large_read, HabitActivity.READING
     )
     StarterHabit.MOVE -> StarterLook(
         Icons.AutoMirrored.Rounded.DirectionsWalk, Color(0xFFD9F5EC), Color(0xFF0A6452), "Walk", "Start with a walk",
-        "Walk for ten minutes, then tap here", R.drawable.fox_pose_run, HabitActivity.RUNNING
+        "Walk for ten minutes, then tap here", R.drawable.fox_large_run, HabitActivity.RUNNING
     )
     StarterHabit.MEDITATE -> StarterLook(
         Icons.Rounded.SelfImprovement, Color(0xFFEBE3FD), Color(0xFF5B21B6), "Meditate", "Start with meditation",
-        "Breathe calmly for three minutes, then tap here", R.drawable.fox_pose_calm, HabitActivity.MEDITATION
+        "Breathe calmly for three minutes, then tap here", R.drawable.fox_large_calm, HabitActivity.MEDITATION
     )
     StarterHabit.SLEEP -> StarterLook(
         Icons.Rounded.Bedtime, Color(0xFFE0E4F8), Color(0xFF3A4796), "Sleep well", "Start with sleep",
-        "This one is for tonight", R.drawable.fox_pose_calm, HabitActivity.SLEEP
+        "This one is for tonight", R.drawable.fox_large_calm, HabitActivity.SLEEP
     )
     StarterHabit.STUDY -> StarterLook(
         Icons.Rounded.Create, Color(0xFFFCE1E7), Color(0xFFA31A3E), "Study", "Start with studying",
-        "Study for 25 minutes, then tap here", R.drawable.fox_pose_wink, HabitActivity.STUDY
+        "Study for 25 minutes, then tap here", R.drawable.fox_large_wink, HabitActivity.STUDY
     )
 }
 
@@ -335,7 +335,7 @@ private fun Welcome(onStart: () -> Unit, onHaveAccount: () -> Unit) = Page(
     }
 ) {
     Spacer(Modifier.weight(1f))
-    Fox(R.drawable.fox_pose_hello, 310.dp)
+    Fox(R.drawable.fox_large_hello, 310.dp)
     Spacer(Modifier.weight(1f))
     Title("Start with one small habit", Headline.copy(fontSize = 37.sp, lineHeight = 43.sp))
     Spacer(Modifier.height(12.dp))
@@ -405,7 +405,7 @@ private fun DoIt(starter: StarterHabit, onBack: () -> Unit, onDone: () -> Unit, 
         }
         Spacer(Modifier.weight(1f))
         when {
-            starter.isForTonight -> Fox(R.drawable.fox_pose_calm, 270.dp)
+            starter.isForTonight -> Fox(R.drawable.fox_large_calm, 270.dp)
             starter == StarterHabit.WATER -> Glass(
                 Modifier
                     .align(Alignment.CenterHorizontally)
@@ -557,7 +557,7 @@ private fun Name(name: String, onName: (String) -> Unit, steps: Int, onBack: (()
 ) {
     Bubble("Great start! What should I call you?")
     // The keyboard takes half the screen: the fox makes room for the field.
-    if (!WindowInsets.isImeVisible) Fox(R.drawable.fox_pose_hello, 250.dp)
+    if (!WindowInsets.isImeVisible) Fox(R.drawable.fox_large_hello, 250.dp)
     Spacer(Modifier.weight(1f))
     Spacer(Modifier.height(16.dp))
     OutlinedTextField(
@@ -643,7 +643,7 @@ private fun Reminder(starter: StarterHabit, steps: Int, onBack: () -> Unit, onAn
         }
     ) {
         Bubble("When should I remind you to ${starter.habitName.lowercase()}?")
-        Fox(R.drawable.fox_pose_calm, 215.dp)
+        Fox(R.drawable.fox_large_calm, 215.dp)
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.height(16.dp))
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -754,6 +754,7 @@ private fun Title(text: String, style: TextStyle = Headline, isCentred: Boolean 
     text, Modifier.fillMaxWidth().semantics { heading() }, style = style, textAlign = if (isCentred) TextAlign.Center else TextAlign.Start
 )
 
+/** [pose] is a `fox_large_*` picture: those have the fox itself in the middle, not the fox with its tail. */
 @Composable
 private fun ColumnScope.Fox(@DrawableRes pose: Int, height: Dp) = Image(
     painterResource(pose), contentDescription = null, contentScale = ContentScale.Fit,
