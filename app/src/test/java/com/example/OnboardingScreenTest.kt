@@ -12,11 +12,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.StarterHabit
 import com.example.ui.screens.OnboardingResult
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OnboardingStep
+import com.example.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,7 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h850dp")
+@Config(sdk = [34, 37], application = Application::class, qualifiers = "w400dp-h850dp")
 class OnboardingScreenTest {
 
     @get:Rule
@@ -42,6 +44,7 @@ class OnboardingScreenTest {
     private val saved = mutableListOf<Pair<StarterHabit, Boolean>>()
     private var result: OnboardingResult? = null
     private var notificationRequests = 0
+    private var isShown by mutableStateOf(true)
 
     @Before
     fun setUp() {
@@ -50,14 +53,14 @@ class OnboardingScreenTest {
             ApplicationProvider.getApplicationContext<Application>().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f
         )
         rule.setContent {
-            OnboardingScreen(
+            MyApplicationTheme(darkTheme = true) { if (isShown) OnboardingScreen(
                 step = step, onStep = { step = it },
                 starter = starter, onStarterPicked = { starter = it },
                 isStarterDone = isDone, onStarter = { habit, done -> saved += habit to done; isDone = done },
                 isSignedIn = isSignedIn, initialName = "", isSigningIn = false, signInError = null,
                 onGoogle = { isSignedIn = true; step = OnboardingStep.NAME }, onEmail = {}, onHaveAccount = {},
                 onAskForNotifications = { notificationRequests++ }, onComplete = { result = it }
-            )
+            ) }
         }
     }
 
@@ -87,6 +90,22 @@ class OnboardingScreenTest {
             assertFalse(joinsLeaderboard)
         }
         assertEquals(0, notificationRequests)
+    }
+
+    @Test
+    fun theStatusBarCanBeReadOnADarkPhoneToo() {
+        fun areIconsDark(): Boolean {
+            rule.waitForIdle()
+            return with(rule.activity.window) { WindowCompat.getInsetsController(this, decorView) }.isAppearanceLightStatusBars
+        }
+
+        assertTrue(areIconsDark()) // on a light page
+        step = OnboardingStep.WIN
+        assertFalse(areIconsDark()) // on purple
+        step = OnboardingStep.NAME
+        assertTrue(areIconsDark())
+        isShown = false
+        assertFalse(areIconsDark()) // the dashboard's own, in the dark theme
     }
 
     @Test

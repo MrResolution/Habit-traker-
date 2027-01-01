@@ -843,16 +843,17 @@ private fun clock(time: String): String {
     }
 }
 
+/** For screens that look the same in both themes. The theme's icons come back when they leave. */
 @Composable
-private fun StatusBarIcons(areDark: Boolean) {
+internal fun StatusBarIcons(areDark: Boolean, isNavigationDark: Boolean = areDark) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    DisposableEffect(areDark) {
+    DisposableEffect(areDark, isNavigationDark) {
         val window = (view.context.findActivity() as Activity?)?.window ?: return@DisposableEffect onDispose { }
         val bars = WindowCompat.getInsetsController(window, view)
         val wereDark = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
         bars.isAppearanceLightStatusBars = areDark
-        bars.isAppearanceLightNavigationBars = areDark
+        bars.isAppearanceLightNavigationBars = isNavigationDark
         onDispose {
             bars.isAppearanceLightStatusBars = wereDark.first
             bars.isAppearanceLightNavigationBars = wereDark.second

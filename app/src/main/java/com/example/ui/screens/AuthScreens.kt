@@ -69,6 +69,8 @@ fun AuthScreen(viewModel: AuthViewModel, isRegistration: Boolean) {
     }
 
     MaterialTheme(colorScheme = lightColorScheme()) {
+        // Purple above, white below
+        StatusBarIcons(areDark = false, isNavigationDark = true)
         Box(
             modifier = Modifier
                 .fillMaxSize()
