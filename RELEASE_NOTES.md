@@ -45,11 +45,16 @@ Welcome to the **Habit Tracker** release notes. This document details all user-f
 ### 🧩 Interactive Habit Cards
 * **Do it bit by bit**: Water, gym, reading and running cards count your glasses, sets, pages and kilometres. Every tap adds one, and a button takes it back.
 * **Timers on the card**: Meditation breathes with you, and studying fills one sheet per block. A timer keeps running when the app is closed and tells you when it is done.
+* **Timers on the lock screen**: A running timer counts down there, with buttons to pause and finish. On Android 16 and newer it is also in the status bar while you use other apps.
 * **Sleep**: Say good night, and rate the night in the morning.
 * **Goals from the name**: "Read 20 pages" or "30 min workout" is all it needs. Change the goal, or go back to a simple tick, by holding the card or by tapping the habit in **Settings**.
 * **Your week in paw prints** on all other cards.
 
 ### 🐛 Bug Fixes
+* **Reminders are on time**: On Android 14 and newer, they could come up to an hour late in a new installation.
+* **Widgets keep up**: A habit ticked on a widget, or in the app, shows on the widget right away.
+* **The clock and battery** can be read on the welcome and sign-in screens in both themes.
+* **"Enable notifications"** goes away as soon as they are allowed.
 * **Custom avatars in the released app**: Their pictures were missing from release builds.
 * **Streaks update right away**: Checking or unchecking a habit now updates the streak on its card immediately, not the next time the app is opened.
 * **The leaderboard switch tells the truth**: Earlier versions put everybody on the leaderboard. Whoever is on it now sees the switch turned on, and can turn it off to leave.

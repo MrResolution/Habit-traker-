@@ -27,6 +27,7 @@ A comprehensive record of architecture decisions, feature milestones, bug invest
 - **Goal**: `HabitGoal` reads unit and amount from the habit's name or description, else a usual amount. `Habit.goalAmount` overrides it (`PLAIN` = the ordinary card). A built-in category alone never gives a habit an interactive card.
 - **Progress**: one `habit_progress` row per habit and day. Whether a day counts is still decided by `habit_logs` alone, so streaks, scores and widgets did not change. The last 14 days are part of the cloud backup.
 - **Timers** are a start time in the database, not a running service. A card on screen finishes its own timer; otherwise `HabitTimerReceiver` does, two seconds later. Nights count for the day of waking up.
+- **The running timer outside the app**: `LiveTimerNotification` is an ordinary notification that asks to be promoted to a Live Update (Android 16+). The system counts down by itself, so there is no service. Its bar moves when a part of the goal begins, by an alarm that does not wake the phone. `HabitTimerReceiver.start` and `cancel` are the only places that show and remove it. Moving the bar never brings back one that was swiped away. Its channel makes no sound but has the default importance: Android hides silent ones on the lock screen.
 - **Database version 6** has a real migration. The blanket `fallbackToDestructiveMigration()` is gone: a missing migration now fails loudly instead of erasing habits. Installing an older build (version 5) over this one would still erase the local data.
 - **Drawing**: `CardScenes.kt` follows the Today screens in `docs/animation-references`, in dp and without images.
 
@@ -61,7 +62,7 @@ A comprehensive record of architecture decisions, feature milestones, bug invest
 - **Leaderboard**: Opt-in. Leaving deletes the entry, which needs the `allow delete` rule in `firestore.rules` to be deployed.
 - **Leaderboard listener**: It is started again for every signed-in user. One that was started signed out is refused by the rules and never recovers.
 - **`res/raw/keep.xml`** keeps the avatar layers in release builds. They are looked up by name, so the resource shrinker removed them.
-- **Unit tests need Java 21**: Robolectric cannot run Android 16 on Java 17.
+- **Unit tests need Java 21**: Robolectric cannot run Android 16 or 17 on Java 17. Tests that depend on the Android version run on 14 and 17.
 
 ---
 
@@ -122,6 +123,7 @@ A comprehensive record of architecture decisions, feature milestones, bug invest
   - Migrated reminder alarms from `setExactAndAllowWhileIdle()` to `AlarmManager.setAlarmClock()`.
   - Bypasses aggressive OEM background process killers, Android Doze mode, and app standby buckets to ensure zero-minute delay at scheduled check-in times.
   - Zeroed out `Calendar.MILLISECOND` to avoid minute-boundary misalignment.
+  - **Permission (December 2026)**: On Android 14+ new installs were not allowed exact alarms, so reminders came up to an hour late. The app now declares `USE_EXACT_ALARM`, which is granted on installation. Google Play accepts it only for alarm, timer and calendar apps, so review it before publishing there.
 - **Smart Notification Suite**:
   - **"It's Do All!" Milestone**: Fires immediately when 100% of daily habits are checked off.
   - **8:30 PM Incomplete Activities Reminder**: Evaluates remaining tasks at 8:30 PM and notifies the user of unfinished habits (silent if all tasks are complete).
