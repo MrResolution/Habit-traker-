@@ -188,6 +188,10 @@ class HabitRepository(private val habitDao: HabitDao, private val database: AppD
 
     suspend fun getHabit(habitId: Int): Habit? = habitDao.getHabitByIdSuspend(habitId)
 
+    suspend fun getTimer(habitId: Int, dateStr: String): HabitProgress? = habitDao.getProgress(habitId, dateStr)
+
+    suspend fun isDone(habitId: Int, dateStr: String): Boolean = isCompleted(habitId, dateStr)
+
     suspend fun getRunningTimers(): List<HabitProgress> = habitDao.getRunningProgress()
 
     private suspend fun isCompleted(habitId: Int, dateStr: String) =

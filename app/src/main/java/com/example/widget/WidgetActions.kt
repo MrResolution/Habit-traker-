@@ -8,6 +8,7 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.updateAll
 import com.example.data.AppDatabase
 import com.example.data.HabitRepository
+import com.example.receiver.HabitTimerReceiver
 
 /**
  * Called when the user taps a habit row in either widget.
@@ -33,6 +34,7 @@ class ToggleHabitAction : ActionCallback {
         val db = AppDatabase.getDatabase(context)
         val repository = HabitRepository(db.habitDao(), db)
         repository.toggleHabitCompletion(habitId, date, context)
+        HabitTimerReceiver.cancel(context, habitId) // either way, its timer has stopped
 
         // updateAll() refreshes every placed instance of each widget type
         HabitProgressWidget().updateAll(context)

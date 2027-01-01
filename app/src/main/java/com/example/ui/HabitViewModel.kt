@@ -279,9 +279,9 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
         return repository.allProgress.firstOrNull().orEmpty().filter { it.date >= oldestDate }
     }
 
-    private suspend fun finishElapsedTimers() {
+    private suspend fun finishElapsedTimers(show: Boolean = false) {
         try {
-            HabitTimerReceiver.finishElapsed(getApplication<Application>(), notify = false)
+            HabitTimerReceiver.finishElapsed(getApplication<Application>(), notify = false, show = show)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             android.util.Log.e("HabitViewModel", "Failed to finish elapsed timers", e)
@@ -452,7 +452,12 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
     fun saveHabit(habit: Habit) {
         HabitTimerReceiver.cancel(getApplication<Application>(), habit.id)
         updateHabit(habit)
-        viewModelScope.launch(Dispatchers.IO) { finishElapsedTimers() }
+        viewModelScope.launch(Dispatchers.IO) { finishElapsedTimers(show = true) }
+    }
+
+    /** Notifications were allowed after a timer had been started. */
+    fun showRunningTimers() {
+        viewModelScope.launch(Dispatchers.IO) { finishElapsedTimers(show = true) }
     }
 
     fun toggleHabitCompletion(habitId: Int, dateStr: String, celebrate: Boolean = false) = changeProgress(habitId, celebrate) {
@@ -470,7 +475,7 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
     fun startTimer(habit: Habit, dateStr: String) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.startTimer(habit.id, dateStr)?.let {
-                HabitTimerReceiver.schedule(getApplication<Application>(), habit, it)
+                HabitTimerReceiver.start(getApplication<Application>(), habit, it)
             }
         }
     }
@@ -514,7 +519,7 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             HabitTimerReceiver.cancel(getApplication<Application>(), habit.id)
             repository.updateHabit(habit.copy(goalAmount = goalAmount))
-            finishElapsedTimers()
+            finishElapsedTimers(show = true)
         }
     }
 
@@ -522,7 +527,12 @@ class HabitViewModel(application: Application) : AndroidViewModel(application) {
     private fun changeProgress(habitId: Int, celebrate: Boolean, change: suspend () -> HabitToggle?) {
         viewModelScope.launch(Dispatchers.IO) {
             HabitTimerReceiver.cancel(getApplication<Application>(), habitId)
-            val toggle = change() ?: return@launch
+            val toggle = change()
+            // What changed may have been another day, and the timer runs on
+            repository.getRunningTimers().firstOrNull { it.habitId == habitId }?.let { timer ->
+                repository.getHabit(habitId)?.let { HabitTimerReceiver.start(getApplication<Application>(), it, timer) }
+            }
+            if (toggle == null) return@launch
             if (celebrate && toggle.isCompleted) {
                 _celebration.value = HabitCelebration(
                     habitId = habitId,

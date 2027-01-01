@@ -32,7 +32,7 @@ class BootReceiver : BroadcastReceiver() {
                             )
                         }
                     }
-                    HabitTimerReceiver.finishElapsed(context, notify = true)
+                    HabitTimerReceiver.finishElapsed(context, notify = true, show = true)
                     IncompleteHabitsReceiver.scheduleEveningReminder(context)
                     LeaderboardReminderReceiver.scheduleWeeklyLeaderboardReminder(context)
                 } catch (e: Exception) {

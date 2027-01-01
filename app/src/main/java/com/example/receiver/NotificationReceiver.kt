@@ -48,6 +48,7 @@ class NotificationReceiver : BroadcastReceiver() {
                     // Only complete if not already completed today
                     if (!isAlreadyCompleted) {
                         repository.toggleHabitCompletion(habitId, dateStr, context)
+                        HabitTimerReceiver.cancel(context, habitId) // done is done
                     }
                     
                     try {

@@ -56,6 +56,7 @@ import com.example.data.ThemePreferences
 import androidx.compose.ui.geometry.Rect
 import com.example.data.Days
 import com.example.data.OpenToday
+import com.example.receiver.HabitTimerReceiver
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.example.ui.cards.CardActions
@@ -205,35 +206,28 @@ fun MainDashboard(
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
     var showAvatarEditor by rememberSaveable { mutableStateOf(false) }
 
+    fun mayNotify() = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    var hasNotificationPermission by remember { mutableStateOf(mayNotify()) }
+
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshTodayDate()
+                // It may have been given at the end of the onboarding, or in the phone's settings
+                hasNotificationPermission = mayNotify()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Check & Ask Notification Permission
-    var hasNotificationPermission by remember {
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            } else {
-                true
-            }
-        )
-    }
-
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         hasNotificationPermission = isGranted
+        if (isGranted) viewModel.showRunningTimers()
     }
 
     // Ask only when there is something to remind of: people who chose no reminders are left alone.
@@ -377,7 +371,13 @@ fun MainDashboard(
                     val cardActions = remember(viewModel, selectedDate, celebrate) {
                         CardActions(
                             add = { habit, amount -> viewModel.addProgress(habit, selectedDate, amount, celebrate) },
-                            startTimer = { viewModel.startTimer(it, selectedDate) },
+                            startTimer = {
+                                viewModel.startTimer(it, selectedDate)
+                                // A countdown is shown on the lock screen, if it may be
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && HabitTimerReceiver.countdownOf(it) != null &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
                             pauseTimer = { viewModel.pauseTimer(it, selectedDate) },
                             finish = { viewModel.finishHabit(it, selectedDate, celebrate) },
                             undo = { viewModel.toggleHabitCompletion(it.id, selectedDate) },

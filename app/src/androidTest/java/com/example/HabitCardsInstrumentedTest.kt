@@ -98,7 +98,7 @@ class HabitCardsInstrumentedTest : DashboardTest() {
         val timer = HabitProgress(1, day(0), 57, System.currentTimeMillis())
         runBlocking {
             dao.saveProgress(timer)
-            HabitTimerReceiver.schedule(context, dao.getHabitByIdSuspend(1)!!, timer)
+            HabitTimerReceiver.start(context, dao.getHabitByIdSuspend(1)!!, timer)
         }
 
         val end = SystemClock.uptimeMillis() + 20_000
