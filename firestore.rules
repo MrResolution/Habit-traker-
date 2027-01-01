@@ -33,7 +33,9 @@ service cloud.firestore {
     // Write restricted to own document with field-level validation to prevent score spoofing.
     match /leaderboard/{userId} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null
+      // Leaving the leaderboard: there is no new data to validate.
+      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
                    && request.auth.uid == userId
                    && request.resource.data.score is int
                    && request.resource.data.score >= 0

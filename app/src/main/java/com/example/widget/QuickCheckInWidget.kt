@@ -2,6 +2,8 @@ package com.example.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -34,6 +36,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.data.Habit
+import kotlinx.coroutines.flow.first
 
 /**
  * Quick Check-In Widget (2×2).
@@ -43,9 +46,11 @@ import com.example.data.Habit
 class QuickCheckInWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetDataProvider.getTodaySnapshot(context)
+        val snapshots = WidgetDataProvider.today(context)
+        val first = snapshots.first()
 
         provideContent {
+            val snapshot by snapshots.collectAsState(first)
             GlanceTheme {
                 CheckInWidgetContent(snapshot)
             }

@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -9,14 +10,24 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+// The release key and its password live outside the repo, in the folder made by
+// tools/make-release-key.sh. Without them, release builds come out unsigned.
+val releaseKeyDir =
+  file(System.getenv("HABIT_KEY_DIR") ?: "${System.getProperty("user.home")}/HabitTracker-release-key")
+val releaseSigning =
+  Properties().apply {
+    val propertiesFile = releaseKeyDir.resolve("signing.properties")
+    if (propertiesFile.exists()) propertiesFile.reader().use { load(it) }
+  }
+
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk { version = release(37) }
 
   defaultConfig {
     applicationId = "com.aistudio.habittracker.uqmznx"
     minSdk = 24
-    targetSdk = 36
+    targetSdk = 37
     versionCode = 4
     versionName = "1.1.2"
 
@@ -24,12 +35,13 @@ android {
   }
 
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/new-release-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD") ?: ""
-      keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
-      keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+    if (!releaseSigning.isEmpty) {
+      create("release") {
+        storeFile = releaseKeyDir.resolve(releaseSigning.getProperty("storeFile"))
+        storePassword = releaseSigning.getProperty("storePassword")
+        keyAlias = releaseSigning.getProperty("keyAlias")
+        keyPassword = releaseSigning.getProperty("keyPassword")
+      }
     }
   }
 
@@ -39,7 +51,7 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig = signingConfigs.findByName("release")
     }
     debug { }
   }
@@ -111,6 +123,7 @@ dependencies {
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
+  testImplementation(libs.androidx.espresso.core) // Compose brings an older one, which cannot run on Android 17
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

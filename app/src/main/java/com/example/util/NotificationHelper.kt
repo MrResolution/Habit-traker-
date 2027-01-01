@@ -19,11 +19,13 @@ object NotificationHelper {
     private const val CHANNEL_DO_ALL = "do_all_celebration_v1"
     private const val CHANNEL_INCOMPLETE = "incomplete_activities_v1"
     private const val CHANNEL_LEADERBOARD = "leaderboard_updates_v1"
+    private const val CHANNEL_TIMER = "habit_timer_v1"
 
     private const val NOTIF_ID_DO_ALL = 9001
     private const val NOTIF_ID_INCOMPLETE = 9002
     private const val NOTIF_ID_LEADERBOARD = 9003
     private const val NOTIF_ID_WEEKLY_LEADERBOARD = 9004
+    private const val NOTIF_ID_TIMER = 9005
 
     private fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -47,6 +49,20 @@ object NotificationHelper {
                 this.vibrationPattern = vibrationPattern
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
+
+            // Timer Channel
+            val timerChannel = NotificationChannel(
+                CHANNEL_TIMER,
+                "Finished Timers",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Tells you when a habit's timer is done"
+                setSound(soundUri, audioAttributes)
+                enableVibration(true)
+                this.vibrationPattern = vibrationPattern
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            notificationManager.createNotificationChannel(timerChannel)
 
             // Incomplete Activities Channel
             val incompleteChannel = NotificationChannel(
@@ -87,6 +103,25 @@ object NotificationHelper {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    fun showTimerFinishedNotification(context: Context, habit: Habit, goal: com.example.data.HabitGoal) {
+        createNotificationChannels(context)
+        val builder = NotificationCompat.Builder(context, CHANNEL_TIMER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("${habit.name}: done!")
+            .setContentText("${goal.total()} finished. It is checked off for today.")
+            .setColor(android.graphics.Color.parseColor("#8B5CF6"))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(getLaunchPendingIntent(context, NOTIF_ID_TIMER))
+            .setAutoCancel(true)
+        try {
+            NotificationManagerCompat.from(context).notify("timer", habit.id, builder.build())
+        } catch (e: SecurityException) {
+            android.util.Log.e("NotificationHelper", "Notification permission denied", e)
+        }
     }
 
     fun showDoAllNotification(context: Context, completedCount: Int) {

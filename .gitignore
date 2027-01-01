@@ -27,8 +27,6 @@ local.properties
 # Keystore & Signing Secrets
 debug.keystore
 *.jks
-my-upload-key.jks
-new-release-key.jks
 
 # Firebase & Deployment Cache
 .firebase/
@@ -43,3 +41,11 @@ Thumbs.db
 .asw/
 skills-lock.json
 metadata.json
+
+# Agent mailbox conversations (local only)
+agent-mailbox/messages/
+agent-mailbox/state/
+avatar_art_staging/
+
+# Screen recording that shows other people (local only)
+app-animations/app-videos/Screencast from 2026-09-06 17-18-27.webm

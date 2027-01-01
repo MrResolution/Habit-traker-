@@ -8,6 +8,7 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.updateAll
 import com.example.data.AppDatabase
 import com.example.data.HabitRepository
+import com.example.receiver.HabitTimerReceiver
 
 /**
  * Called when the user taps a habit row in either widget.
@@ -26,11 +27,14 @@ class ToggleHabitAction : ActionCallback {
         parameters: ActionParameters
     ) {
         val habitId = parameters[HabitIdKey] ?: return
-        val date = parameters[DateKey] ?: return
+        // Widgets only show today's habits. The date baked into the widget may be stale
+        // (rendered before midnight), so always toggle the real current day.
+        val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
         val db = AppDatabase.getDatabase(context)
-        val repository = HabitRepository(db.habitDao())
-        repository.toggleHabitCompletion(habitId, date)
+        val repository = HabitRepository(db.habitDao(), db)
+        repository.toggleHabitCompletion(habitId, date, context)
+        HabitTimerReceiver.cancel(context, habitId) // either way, its timer has stopped
 
         // updateAll() refreshes every placed instance of each widget type
         HabitProgressWidget().updateAll(context)

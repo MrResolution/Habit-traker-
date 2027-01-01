@@ -26,6 +26,12 @@ data class UserLevelInfo(
 
 object ScoringEngine {
 
+    /** Base points for one completion: Daily = 10 * targetCount, Weekly = 30 * targetCount. */
+    fun pointsPerCompletion(habit: Habit): Int {
+        val points = if (habit.frequency.equals("Weekly", ignoreCase = true)) 30 else 10
+        return points * habit.targetCount.coerceAtLeast(1)
+    }
+
     fun calculateScore(
         habits: List<Habit>,
         logs: List<HabitLog>,
@@ -34,13 +40,12 @@ object ScoringEngine {
     ): ScoreBreakdown {
         if (habits.isEmpty()) return ScoreBreakdown()
 
-        // 1. Base Points: Daily = 10 * targetCount, Weekly = 30 * targetCount per completion
+        // 1. Base Points
         var basePoints = 0
         val habitMap = habits.associateBy { it.id }
         for (log in logs.filter { it.isCompleted }) {
             val h = habitMap[log.habitId] ?: continue
-            val pointsPerCompletion = if (h.frequency.equals("Weekly", ignoreCase = true)) 30 else 10
-            basePoints += pointsPerCompletion * h.targetCount.coerceAtLeast(1)
+            basePoints += pointsPerCompletion(h)
         }
 
         // 2. Multi-Habit Streak Synergy Points
@@ -106,7 +111,10 @@ object ScoringEngine {
             datesIn30Days.add(sdf.format(cal.time))
         }
 
-        val logsIn30Days = logs.filter { it.isCompleted && it.date in datesIn30Days }
+        val habitIds = habits.map { it.id }.toSet()
+        val dateSet = datesIn30Days.toSet()
+        // Only count logs of habits that still exist; at most one log per habit per day exists.
+        val logsIn30Days = logs.filter { it.isCompleted && it.habitId in habitIds && it.date in dateSet }
         val actualCompletions = logsIn30Days.size
 
         // Expected completions in 30 days based on active habits
@@ -117,10 +125,11 @@ object ScoringEngine {
             val habitAgeDays = ((todayMs - h.createdTimestamp) / (1000 * 60 * 60 * 24)).toInt().coerceAtLeast(1)
             if (h.frequency.equals("Weekly", ignoreCase = true)) {
                 val expectedWeeks = (habitAgeDays / 7).coerceIn(1, 4)
-                expectedCompletions += expectedWeeks * h.targetCount.coerceAtLeast(1)
+                expectedCompletions += expectedWeeks
             } else {
-                val cappedDays = habitAgeDays.coerceAtMost(30)
-                expectedCompletions += cappedDays * h.targetCount.coerceAtLeast(1)
+                // A habit can be logged at most once per day, so targetCount must not inflate
+                // the expectation (it previously capped the multiplier for targetCount > 1).
+                expectedCompletions += habitAgeDays.coerceAtMost(30)
             }
         }
 

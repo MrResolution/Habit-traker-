@@ -9,7 +9,7 @@ import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -31,6 +31,8 @@ sealed class AuthState {
     data class Authenticated(val user: FirebaseUser) : AuthState()
 }
 
+data class CloudProfile(val isOnboardingComplete: Boolean, val isOnLeaderboard: Boolean, val displayName: String)
+
 class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     private val auth: FirebaseAuth = Firebase.auth
@@ -48,6 +50,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         private const val TAG = "AuthViewModel"
         // Web client ID from google-services.json (client_type 3)
+        private const val GOOGLE_SIGN_IN_ATTEMPTS = 3
         const val WEB_CLIENT_ID = "488253985748-3bb2kt7qf7kcsgg3qhq8bjgj92tdej41.apps.googleusercontent.com"
     }
 
@@ -128,26 +131,41 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signInWithGoogle(activityContext: android.app.Activity) {
+        // Ignore repeated taps while a sign-in is already in progress; overlapping
+        // requests cancel each other and the account picker never appears.
+        if (_isLoading.value) return
         _isLoading.value = true
         _loginError.value = null
         viewModelScope.launch {
             try {
                 val credentialManager = CredentialManager.create(activityContext)
 
-                val googleIdOption = GetGoogleIdOption.Builder()
-                    .setFilterByAuthorizedAccounts(false)
-                    .setServerClientId(WEB_CLIENT_ID)
-                    .setAutoSelectEnabled(false)
-                    .build()
+                // "Sign in with Google" button flow: opens the account picker directly.
+                // The previous GetGoogleIdOption (One Tap) flow first queries Play services for
+                // accounts with a ~3 s system timeout, which a cold Play services process often
+                // misses, so the picker silently failed to appear on the first few taps.
+                val signInOption = GetSignInWithGoogleOption.Builder(WEB_CLIENT_ID).build()
 
                 val request = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleIdOption)
+                    .addCredentialOption(signInOption)
                     .build()
 
-                val result: GetCredentialResponse = credentialManager.getCredential(
-                    request = request,
-                    context = activityContext
-                )
+                var result: GetCredentialResponse? = null
+                var attempt = 0
+                while (result == null) {
+                    try {
+                        result = credentialManager.getCredential(
+                            request = request,
+                            context = activityContext
+                        )
+                    } catch (e: androidx.credentials.exceptions.NoCredentialException) {
+                        // Play services can still be slow to answer right after a cold start;
+                        // retry quietly before reporting an error.
+                        if (++attempt >= GOOGLE_SIGN_IN_ATTEMPTS) throw e
+                        Log.w(TAG, "Google provider did not respond (attempt $attempt), retrying")
+                        kotlinx.coroutines.delay(400)
+                    }
+                }
 
                 handleGoogleSignInResult(result)
             } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) {
@@ -227,20 +245,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     "totalCompletions" to 0,
                     "joinedAt" to System.currentTimeMillis()
                 )
+                // The leaderboard entry is only made when the user joins it.
                 db.collection("users").document(user.uid).set(userData).await()
-
-                // Also create leaderboard entry
-                val leaderboardData = hashMapOf(
-                    "userId" to user.uid,
-                    "displayName" to displayName,
-                    "photoUrl" to (user.photoUrl?.toString() ?: ""),
-                    "totalCompletions" to 0,
-                    "currentStreak" to 0,
-                    "bestStreak" to 0,
-                    "score" to 0,
-                    "lastUpdated" to System.currentTimeMillis()
-                )
-                db.collection("leaderboard").document(user.uid).set(leaderboardData).await()
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -261,6 +267,18 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun logout() {
         auth.signOut()
         _authState.value = AuthState.NeedsLogin
+        _isLoading.value = false
+        // Also clear Credential Manager's sign-in state, so the next Google sign-in starts
+        // fresh and shows the account picker instead of reusing the previous session.
+        viewModelScope.launch {
+            try {
+                CredentialManager.create(getApplication<Application>())
+                    .clearCredentialState(androidx.credentials.ClearCredentialStateRequest())
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w(TAG, "Failed to clear credential state on logout", e)
+            }
+        }
     }
 
     fun clearError() {
@@ -273,20 +291,30 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getCurrentUserId(): String? = auth.currentUser?.uid
 
-    suspend fun checkIsOnboardingComplete(): Boolean {
-        val uid = auth.currentUser?.uid ?: return false
+    /** What the account already knows about its user, or null if it could not be asked. */
+    suspend fun loadProfile(): CloudProfile? {
+        val uid = auth.currentUser?.uid ?: return null
         return try {
             val doc = db.collection("users").document(uid).get().await()
-            doc.getBoolean("onboardingComplete") ?: false
+            CloudProfile(
+                isOnboardingComplete = doc.getBoolean("onboardingComplete") ?: false,
+                isOnLeaderboard = doc.getBoolean("onLeaderboard") ?: false,
+                displayName = doc.getString("displayName").orEmpty()
+            )
         } catch (e: Exception) {
-            false
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.e(TAG, "Failed to load the profile", e)
+            null
         }
     }
 
     suspend fun markOnboardingComplete() {
         val uid = auth.currentUser?.uid ?: return
         try {
-            db.collection("users").document(uid).update("onboardingComplete", true).await()
+            // set+merge also works if the user document was never created (update() would fail)
+            db.collection("users").document(uid)
+                .set(mapOf("onboardingComplete" to true), com.google.firebase.firestore.SetOptions.merge())
+                .await()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update onboarding status", e)
         }
@@ -299,9 +327,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 displayName = newName
             }
             user.updateProfile(profileUpdates).await()
-            db.collection("users").document(user.uid).update("displayName", newName).await()
-            db.collection("leaderboard").document(user.uid).update("displayName", newName).await()
-            
+            // The leaderboard takes the name from here when it is next synced.
+            db.collection("users").document(user.uid)
+                .set(mapOf("displayName" to newName), com.google.firebase.firestore.SetOptions.merge()).await()
+
             _authState.value = AuthState.Authenticated(user)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

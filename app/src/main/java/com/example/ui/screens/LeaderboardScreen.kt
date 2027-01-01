@@ -1,59 +1,59 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.data.LeaderboardEntry
-import com.example.data.ScoringEngine
-import com.example.ui.theme.CyberTeal
-import com.example.ui.theme.NeonPurple
-import com.example.ui.theme.StreakRose
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import androidx.compose.foundation.border
-import com.example.ui.components.SkeletonLeaderboardCard
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
-import com.example.ui.RankPromotion
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import coil.compose.SubcomposeAsyncImage
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.data.Habit
+import com.example.data.LeaderboardEntry
+import com.example.data.OpenToday
+import com.example.data.ScoreBreakdown
+import com.example.data.StreakMilestone
+import com.example.ui.RankPromotion
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlin.math.roundToInt
 
 @Composable
 fun ThreeDotsLoadingScreen(modifier: Modifier = Modifier) {
@@ -130,35 +130,22 @@ fun UserAvatar(
     isCurrentUser: Boolean = false,
     currentSelectedAvatarIndex: Int = 1,
     size: Dp = 42.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    avatar: String = "",
+    animated: Boolean = true
 ) {
-    val parsedInt = photoUrl.toIntOrNull()
-    val avatarRes = remember(photoUrl, isCurrentUser, currentSelectedAvatarIndex, displayName) {
-        when {
-            isCurrentUser -> getAvatarDrawableRes(currentSelectedAvatarIndex)
-            parsedInt != null && parsedInt in 1..9 -> getAvatarDrawableRes(parsedInt)
-            else -> {
-                val seed = if (displayName.isNotEmpty()) displayName else "User"
-                val hash = kotlin.math.abs(seed.hashCode())
-                getAvatarDrawableRes((hash % 9) + 1)
-            }
-        }
-    }
-
-    Box(
+    // The signed-in user's own avatar comes from local prefs so edits show up instantly.
+    val prefs = com.example.data.ThemePreferences.getInstance(androidx.compose.ui.platform.LocalContext.current)
+    val myConfig by prefs.avatarConfig.collectAsState()
+    com.example.ui.avatar.AvatarView(
+        encodedConfig = if (isCurrentUser) myConfig else avatar,
+        legacyIndex = if (isCurrentUser) currentSelectedAvatarIndex else photoUrl.toIntOrNull(),
+        fallbackSeed = displayName,
+        size = size,
+        animated = animated,
+        contentDescription = displayName,
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = avatarRes),
-            contentDescription = displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
-    }
+    )
 }
 
 fun getAvatarDrawableRes(index: Int): Int {
@@ -176,34 +163,78 @@ fun getAvatarDrawableRes(index: Int): Int {
     }
 }
 
+/** The people in the order of points, or of streaks. */
+internal fun ranked(entries: List<LeaderboardEntry>, byStreak: Boolean): List<LeaderboardEntry> =
+    if (byStreak) entries.sortedWith(compareByDescending<LeaderboardEntry> { it.currentStreak }.thenByDescending { it.score }) else entries
+
+/** How far it is to the person above, or how far ahead the first one is. */
+internal fun standing(ranked: List<LeaderboardEntry>, userId: String?, byStreak: Boolean = false): String {
+    val index = ranked.indexOfFirst { it.userId == userId }
+    if (index < 0) return ""
+    val isFirst = index == 0
+    val other = ranked.getOrNull(if (isFirst) 1 else index - 1) ?: return "You’re the first one here"
+    fun value(entry: LeaderboardEntry) = if (byStreak) entry.currentStreak else entry.score
+    val gap = kotlin.math.abs(value(ranked[index]) - value(other))
+    val name = nameOf(other)
+    return when {
+        gap == 0 -> "Level with $name"
+        else -> "${if (byStreak) days(gap) else points(gap)} ${if (isFirst) "ahead of" else "behind"} $name"
+    }
+}
+
+/** What finishing today's habits would do for the place. */
+internal fun tip(ranked: List<LeaderboardEntry>, userId: String?, open: OpenToday, byStreak: Boolean): String {
+    if (byStreak) return "A streak only grows a day at a time. Keep yours going."
+    if (open.habits == 0) return "Everything is done for today."
+    val index = ranked.indexOfFirst { it.userId == userId }
+    val gap = if (index > 0) ranked[index - 1].score - ranked[index].score else 0
+    val what = if (open.habits == 1) "Finish today’s habit" else "Finish today’s ${open.habits} habits"
+    return "$what for ${points(open.points)}" + if (index > 0 && open.points > gap) " and you pass." else "."
+}
+
+private fun nameOf(entry: LeaderboardEntry) = entry.displayName.trim().ifEmpty { "Anonymous" }
+
+internal fun ordinal(number: Int): String = "$number" + when {
+    number % 100 in 11..13 -> "th"
+    number % 10 == 1 -> "st"
+    number % 10 == 2 -> "nd"
+    number % 10 == 3 -> "rd"
+    else -> "th"
+}
+
+/**
+ * The leaderboard. People who have not joined see what joining would show about them.
+ *
+ * @param isJoined the user's choice; whoever has an entry is on the board, whatever the choice says
+ */
 @Composable
 fun LeaderboardTab(
     leaderboardEntries: ImmutableListWrapper<LeaderboardEntry>,
     isLoading: Boolean = false,
     pendingRankPromotion: RankPromotion? = null,
     currentSelectedAvatarIndex: Int = 1,
-    onPromotionAnimationComplete: () -> Unit = {}
+    onPromotionAnimationComplete: () -> Unit = {},
+    currentUserId: String? = Firebase.auth.currentUser?.uid,
+    isJoined: Boolean = true,
+    userName: String = "",
+    score: Int = 0,
+    dayStreak: Int = 0,
+    openToday: OpenToday = OpenToday(0, 0),
+    onJoin: () -> Unit = {},
+    onOpenPoints: () -> Unit = {},
+    onSharing: () -> Unit = {},
+    onInvite: () -> Unit = {}
 ) {
-    val currentUserId = Firebase.auth.currentUser?.uid
-    var selectedEntryForBreakdown by remember { mutableStateOf<LeaderboardEntry?>(null) }
-    val onListClick = remember { { entry: LeaderboardEntry -> selectedEntryForBreakdown = entry } }
-
-    val listState = rememberLazyListState()
-
+    var byStreak by rememberSaveable { mutableStateOf(false) }
     val oldRank = pendingRankPromotion?.oldRank ?: 0
     val newRank = pendingRankPromotion?.newRank ?: 0
-    val isPromotionValid = remember(pendingRankPromotion) {
-        pendingRankPromotion != null && oldRank > newRank && oldRank > 0 && newRank > 0
-    }
-
+    val isPromotionValid = oldRank > newRank && newRank > 0
     var isPromotionLoading by remember(pendingRankPromotion) { mutableStateOf(isPromotionValid) }
     var isAnimatingPromotion by remember(pendingRankPromotion) { mutableStateOf(false) }
     val animProgress = remember(pendingRankPromotion) { androidx.compose.animation.core.Animatable(0f) }
 
-    val density = LocalDensity.current
-    val itemHeightPx = with(density) { 82.dp.toPx() }
-
-    val effectiveLoading = isLoading || isPromotionLoading
+    // A row and the space below it, which is how far a row moves for one rank
+    val itemHeightPx = with(LocalDensity.current) { (RowHeight + RowSpace).toPx() }
 
     LaunchedEffect(pendingRankPromotion) {
         if (isPromotionValid) {
@@ -217,12 +248,7 @@ fun LeaderboardTab(
 
             isAnimatingPromotion = true
             animProgress.snapTo(0f)
-
-            // Ultra-smooth glide animation
-            animProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 1600, easing = FastOutSlowInEasing)
-            )
+            animProgress.animateTo(targetValue = 1f, animationSpec = tween(durationMillis = 1600, easing = FastOutSlowInEasing))
 
             kotlinx.coroutines.delay(300)
             isAnimatingPromotion = false
@@ -230,643 +256,303 @@ fun LeaderboardTab(
         }
     }
 
-    if (effectiveLoading) {
+    if (isLoading || isPromotionLoading) {
         ThreeDotsLoadingScreen()
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
-        ) {
-            // Header
-            item {
-                Column(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.EmojiEvents,
-                            contentDescription = "Leaderboard",
-                            tint = NeonPurple,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Text(
-                            text = "Leaderboard",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Fair Scoring • Tap any member to view detailed score breakdown",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            // Top 3 Podium
-            if (leaderboardEntries.size >= 3) {
-                item {
-                    val top3 = remember(leaderboardEntries, isAnimatingPromotion, animProgress.value) {
-                        val baseTop3 = leaderboardEntries.take(3).toMutableList()
-                        if (isPromotionValid && isAnimatingPromotion && animProgress.value < 0.85f) {
-                            if (oldRank <= 3 && newRank <= 3 && baseTop3.size >= oldRank) {
-                                val userEntry = baseTop3.removeAt(newRank - 1)
-                                baseTop3.add(oldRank - 1, userEntry)
-                            }
-                        }
-                        baseTop3
-                    }
-                    val onPodiumClick = remember { { entry: LeaderboardEntry -> selectedEntryForBreakdown = entry } }
-                    PodiumSection(
-                        entries = top3,
-                        currentUserId = currentUserId,
-                        currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                        onItemClick = onPodiumClick
-                    )
-                }
-            }
+        return
+    }
+    val list = remember(leaderboardEntries, byStreak) { ranked(leaderboardEntries, byStreak) }
+    val place = list.indexOfFirst { it.userId == currentUserId } + 1
+    val isOnBoard = place > 0
 
-            // Empty state
-            if (leaderboardEntries.isEmpty()) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GroupAdd,
-                            contentDescription = null,
-                            modifier = Modifier.size(72.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = "No entries yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Invite friends and start tracking habits together!",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp)
-                        )
-                    }
-                }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("leaderboard_list").padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
+    ) {
+        if (!isOnBoard) {
+            item(key = "join") {
+                if (isJoined) FoxPanel(
+                    R.drawable.fox_pose_run, "You’re joining", "Your place shows up in a moment.", Modifier.testTag("leaderboard_panel")
+                ) else JoinPanel(leaderboardEntries.count { it.score > score } + 1, onJoin)
             }
-
-            // Full rankings list
-            if (leaderboardEntries.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Full Rankings",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-
-                itemsIndexed(
-                    items = leaderboardEntries,
-                    key = { index, entry -> if (entry.userId.isNotEmpty()) entry.userId else index.toString() }
-                ) { index, entry ->
-                    val rank = index + 1
+            if (!isJoined) item(key = "preview") {
+                Preview(leaderboardEntries.count { it.score > score } + 1, userName, score, dayStreak, currentSelectedAvatarIndex)
+            }
+            if (list.isNotEmpty()) item(key = "now") { SectionTitle("On the board now", modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }
+        } else {
+            item(key = "panel") {
+                PlacePanel(place, list.size, standing(list, currentUserId, byStreak), if (list.size == 1) "It’s more fun with someone to chase." else tip(list, currentUserId, openToday, byStreak))
+            }
+            if (list.size > 1) item(key = "by") {
+                Choice(listOf(false to "Points", true to "Streak"), byStreak, "leaderboard_by") { byStreak = it }
+            }
+        }
+        if (list.size >= 3 || isOnBoard) item(key = "podium") { Podium(list, currentUserId, currentSelectedAvatarIndex, byStreak) }
+        val rest = if (list.size >= 3 || isOnBoard) list.drop(3) else list
+        if (rest.isNotEmpty()) item(key = "rest") {
+            Column(verticalArrangement = Arrangement.spacedBy(RowSpace)) {
+                rest.forEachIndexed { index, entry ->
+                    val rank = list.size - rest.size + index + 1
                     val isUser = entry.userId == currentUserId
-
-                    var cardYOffsetPx = 0f
-                    var isUserCardPromoting = false
-                    var cardDisplayedRank = rank
-
-                    if (isPromotionValid && isAnimatingPromotion) {
+                    var offsetPx = 0f
+                    var shownRank = rank
+                    if (isPromotionValid && isAnimatingPromotion && !byStreak) {
                         val progress = animProgress.value
-
                         if (isUser) {
-                            isUserCardPromoting = true
-                            val deltaRanks = oldRank - newRank
-                            cardYOffsetPx = (1f - progress) * (deltaRanks * itemHeightPx)
-                            cardDisplayedRank = (oldRank - (oldRank - newRank) * progress).roundToInt().coerceIn(newRank, oldRank)
+                            offsetPx = (1f - progress) * ((oldRank - newRank) * itemHeightPx)
+                            shownRank = (oldRank - (oldRank - newRank) * progress).roundToInt().coerceIn(newRank, oldRank)
                         } else if (rank in (newRank + 1)..oldRank) {
-                            cardYOffsetPx = (1f - progress) * (-1f * itemHeightPx)
-                            val prevRank = rank - 1
-                            cardDisplayedRank = (prevRank + (1 * progress)).roundToInt().coerceIn(prevRank, rank)
+                            offsetPx = (progress - 1f) * itemHeightPx
+                            shownRank = (rank - 1 + progress).roundToInt().coerceIn(rank - 1, rank)
                         }
                     }
-
-                    LeaderboardCard(
-                        rank = rank,
-                        overrideDisplayedRank = cardDisplayedRank,
-                        entry = entry,
-                        isCurrentUser = isUser,
-                        currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                        isPromoting = isUserCardPromoting,
-                        animProgress = animProgress.value,
-                        yOffsetPx = cardYOffsetPx,
-                        onClick = onListClick
+                    LeaderboardRow(
+                        rank = shownRank, entry = entry, isCurrentUser = isUser, currentSelectedAvatarIndex = currentSelectedAvatarIndex, byStreak = byStreak,
+                        modifier = Modifier.zIndex(if (isUser && isAnimatingPromotion) 10f else 1f).graphicsLayer { translationY = offsetPx }
                     )
                 }
             }
         }
-    }
-
-    if (selectedEntryForBreakdown != null) {
-        ScoreBreakdownSheet(
-            entry = selectedEntryForBreakdown!!,
-            currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-            isCurrentUser = selectedEntryForBreakdown!!.userId == currentUserId,
-            onDismiss = { selectedEntryForBreakdown = null }
-        )
-    }
-}
-
-@Composable
-fun PodiumSection(
-    entries: List<LeaderboardEntry>,
-    currentUserId: String?,
-    currentSelectedAvatarIndex: Int = 1,
-    onItemClick: (LeaderboardEntry) -> Unit
-) {
-    val isDark = isSystemInDarkTheme()
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = if (!isDark) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 24.dp, horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            // 2nd place
-            if (entries.size > 1) {
-                PodiumItem(
-                    rank = 2,
-                    entry = entries[1],
-                    height = 90.dp,
-                    color = if (isDark) Color(0xFFC0C0C0) else Color(0xFFA8A8A8),
-                    isCurrentUser = entries[1].userId == currentUserId,
-                    currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                    onClick = onItemClick
-                )
-            }
-            // 1st place
-            PodiumItem(
-                rank = 1,
-                entry = entries[0],
-                height = 120.dp,
-                color = if (isDark) Color(0xFFFFD700) else Color(0xFFE8C200),
-                isCurrentUser = entries[0].userId == currentUserId,
-                currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                onClick = onItemClick
-            )
-            // 3rd place
-            if (entries.size > 2) {
-                PodiumItem(
-                    rank = 3,
-                    entry = entries[2],
-                    height = 70.dp,
-                    color = if (isDark) Color(0xFFCD7F32) else Color(0xFFB5702C),
-                    isCurrentUser = entries[2].userId == currentUserId,
-                    currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                    onClick = onItemClick
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun PodiumItem(
-    rank: Int,
-    entry: LeaderboardEntry,
-    height: androidx.compose.ui.unit.Dp,
-    color: Color,
-    isCurrentUser: Boolean,
-    currentSelectedAvatarIndex: Int = 1,
-    onClick: (LeaderboardEntry) -> Unit = {}
-) {
-    val medal = when (rank) {
-        1 -> "🥇"
-        2 -> "🥈"
-        3 -> "🥉"
-        else -> ""
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(100.dp)
-            .clickable { onClick(entry) }
-    ) {
-        // Avatar
-        UserAvatar(
-            photoUrl = entry.photoUrl,
-            displayName = entry.displayName,
-            isCurrentUser = isCurrentUser,
-            currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-            size = 48.dp
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = medal,
-            fontSize = 18.sp
-        )
-
-        Text(
-            text = entry.displayName,
-            fontSize = 12.sp,
-            fontWeight = if (isCurrentUser) FontWeight.Bold else FontWeight.Medium,
-            color = if (isCurrentUser) NeonPurple else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Score pillar
-        Box(
-            modifier = Modifier
-                .width(60.dp)
-                .height(height)
-                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(color, color.copy(alpha = 0.55f))
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "${entry.score}",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = Color(0xFF1A1A1A)
-                )
-                Text(
-                    text = "pts",
-                    fontSize = 10.sp,
-                    color = Color(0xFF1A1A1A).copy(alpha = 0.7f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun LeaderboardCard(
-    rank: Int,
-    overrideDisplayedRank: Int = rank,
-    entry: LeaderboardEntry,
-    isCurrentUser: Boolean,
-    currentSelectedAvatarIndex: Int = 1,
-    isPromoting: Boolean = false,
-    animProgress: Float = 1f,
-    oldRank: Int = 0,
-    newRank: Int = 0,
-    yOffsetPx: Float = 0f,
-    onClick: (LeaderboardEntry) -> Unit = {}
-) {
-    val displayedRank = overrideDisplayedRank
-
-    val rankColor = when (displayedRank) {
-        1 -> Color(0xFFFFD700)
-        2 -> Color(0xFFC0C0C0)
-        3 -> Color(0xFFCD7F32)
-        else -> if (isCurrentUser) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    
-    val rankTextColor = when {
-        displayedRank == 1 && !isCurrentUser -> Color(0xFFB8860B)
-        displayedRank == 2 && !isCurrentUser -> Color(0xFF757575)
-        displayedRank == 3 && !isCurrentUser -> Color(0xFFA0522D)
-        isCurrentUser -> Color.White
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    val borderModifier = if (isCurrentUser) {
-        Modifier.border(
-            width = 1.dp,
-            color = Color.White.copy(alpha = 0.35f),
-            shape = RoundedCornerShape(14.dp)
-        )
-    } else {
-        Modifier
-    }
-
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isCurrentUser) NeonPurple
-                             else MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .zIndex(if (isPromoting) 10f else 1f)
-            .graphicsLayer {
-                translationY = yOffsetPx
-            }
-            .then(borderModifier)
-            .clickable { onClick(entry) }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Rank number
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isCurrentUser) Color.White.copy(alpha = 0.25f)
-                        else if (displayedRank <= 3) rankColor.copy(alpha = 0.25f)
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "#$displayedRank",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = if (isCurrentUser) Color.White else if (displayedRank <= 3) rankTextColor else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            // Avatar
-            UserAvatar(
-                photoUrl = entry.photoUrl,
-                displayName = entry.displayName,
-                isCurrentUser = isCurrentUser,
-                currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                size = 42.dp
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = entry.displayName,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = if (isCurrentUser) Color.White else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        item(key = "actions") {
+            TabCard {
+                if (isOnBoard) {
+                    LinkRow(Icons.Rounded.Star, "Where your points come from", points(score), "open_points", onOpenPoints)
+                    RowDivider(6)
                 }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Whatshot,
-                            contentDescription = "Streak",
-                            tint = if (isCurrentUser) Color.White else StreakRose,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${entry.currentStreak}d",
-                            fontSize = 11.sp,
-                            color = if (isCurrentUser) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Completions",
-                            tint = if (isCurrentUser) Color.White else CyberTeal,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${entry.totalCompletions}",
-                            fontSize = 11.sp,
-                            color = if (isCurrentUser) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // Score
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .background(
-                        if (isCurrentUser) Color.White.copy(alpha = 0.22f)
-                        else if (rank <= 3) rankColor.copy(alpha = 0.1f)
-                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "${entry.score}",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    color = if (isCurrentUser) Color.White else if (rank <= 3) rankTextColor else MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "pts",
-                    fontSize = 9.sp,
-                    color = if (isCurrentUser) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                LinkRow(Icons.Rounded.PersonAdd, "Invite a friend", "Send them the app", "invite_friend", onInvite)
+                RowDivider(6)
+                LinkRow(Icons.Rounded.Lock, "Others never see your habits", "Change what you share", "open_sharing", onSharing)
             }
         }
     }
 }
 
+private val RowHeight = 66.dp
+private val RowSpace = 4.dp
 
-
-@OptIn(ExperimentalMaterial3Api::class)
+/** The leaderboard can only be read with an account. */
 @Composable
-fun ScoreBreakdownSheet(
-    entry: LeaderboardEntry,
-    currentSelectedAvatarIndex: Int = 1,
-    isCurrentUser: Boolean = false,
-    onDismiss: () -> Unit
+internal fun LeaderboardSignIn(onSignIn: () -> Unit) = Column(
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
-        scrimColor = Color.Black.copy(alpha = 0.5f)
-    ) {
+    FoxPage(R.drawable.fox_pose_hello, "The leaderboard needs an account", "Your habits and streaks come with you.") {
+        BigButton("Create account or sign in", "leaderboard_sign_in", onSignIn, ground = Color.White, ink = FoxPurple)
+    }
+}
+
+@Composable
+private fun FoxPage(@DrawableRes pose: Int, title: String, detail: String, tag: String = "", action: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(PanelShape).background(FoxPurple).testTag(tag).padding(20.dp),
+    horizontalAlignment = Alignment.CenterHorizontally
+) {
+    Image(painterResource(pose), contentDescription = null, modifier = Modifier.height(150.dp))
+    Spacer(Modifier.height(12.dp))
+    Text(title, style = PanelTitle, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(5.dp))
+    Text(detail, fontSize = 16.sp, lineHeight = 22.sp, color = OnFox, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(16.dp))
+    action()
+}
+
+@Composable
+private fun JoinPanel(place: Int, onJoin: () -> Unit) = FoxPage(
+    R.drawable.fox_pose_hello, "You would be ${ordinal(place)}", "Nobody can see you yet. Join when you feel like some company.", "leaderboard_panel"
+) { BigButton("Join the board", "join_board", onJoin, ground = Color.White, ink = FoxPurple) }
+
+@Composable
+private fun Preview(place: Int, name: String, score: Int, dayStreak: Int, avatarIndex: Int) = TabCard {
+    CardTitle("This is all they would see")
+    Spacer(Modifier.height(10.dp))
+    val me = LeaderboardEntry(userId = "me", displayName = name, score = score, currentStreak = dayStreak)
+    LeaderboardRow(place, me, isCurrentUser = true, currentSelectedAvatarIndex = avatarIndex, byStreak = false, shownName = name.ifBlank { "Your name" })
+    Spacer(Modifier.height(10.dp))
+    Text("Never your habits or your email.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun PlacePanel(place: Int, count: Int, gap: String, tip: String) = Row(
+    Modifier.fillMaxWidth().clip(PanelShape).background(FoxPurple).testTag("leaderboard_panel").semantics(mergeDescendants = true) { }
+) {
+    Column(Modifier.weight(1f).padding(start = 20.dp, top = 14.dp, bottom = 18.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("$place", style = PanelTitle.copy(fontSize = 44.sp, lineHeight = 48.sp))
+            Text(" of $count", Modifier.padding(bottom = 7.dp), fontSize = 17.sp, color = OnFox)
+        }
+        Text(gap, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Spacer(Modifier.height(3.dp))
+        Text(tip, fontSize = 15.sp, lineHeight = 20.sp, color = OnFox)
+    }
+    Image(
+        painterResource(if (place <= 3) R.drawable.fox_pose_wink else R.drawable.fox_pose_run), contentDescription = null,
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp).width(108.dp).align(Alignment.Bottom).offset(y = 8.dp)
+    )
+}
+
+/** The first three. A step without anybody on it is still free. */
+@Composable
+private fun Podium(entries: List<LeaderboardEntry>, currentUserId: String?, currentSelectedAvatarIndex: Int, byStreak: Boolean) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("podium"),
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom
+) {
+    val colors = MaterialTheme.colorScheme
+    val pale = if (isDark()) Color(0xFF6E3A12) else Color(0xFFF9D3B4)
+    for ((rank, height) in listOf(2 to 62.dp, 1 to 92.dp, 3 to 44.dp)) {
+        val entry = entries.getOrNull(rank - 1)
+        val isUser = entry != null && entry.userId == currentUserId
+        val size = if (rank == 1) 86.dp else 68.dp
+        val step = if (rank == 1) FoxOrange else pale
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState()),
+            Modifier.weight(1f).semantics(mergeDescendants = true) { stateDescription = "${ordinal(rank)} place" },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // User avatar header
-            UserAvatar(
-                photoUrl = entry.photoUrl,
-                displayName = entry.displayName,
-                isCurrentUser = isCurrentUser,
-                currentSelectedAvatarIndex = currentSelectedAvatarIndex,
-                size = 64.dp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = entry.displayName,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            
-            // Level chip
-            val levelInfo = ScoringEngine.calculateLevelInfo(entry.score)
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = NeonPurple.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, NeonPurple.copy(alpha = 0.4f)),
-                modifier = Modifier.padding(top = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = NeonPurple, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = "Level ${levelInfo.level}: ${levelInfo.title}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = NeonPurple
-                    )
-                }
+            if (entry == null) Box(Modifier.size(size).border(3.dp, colors.onSurface.copy(alpha = .16f), CircleShape))
+            else Box(Modifier.size(size).clip(CircleShape).background(step).padding(4.dp)) {
+                UserAvatar(
+                    photoUrl = entry.photoUrl, displayName = nameOf(entry), isCurrentUser = isUser,
+                    currentSelectedAvatarIndex = currentSelectedAvatarIndex, size = size - 8.dp, avatar = entry.avatar
+                )
             }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Total Score Card
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("TOTAL FAIR SCORE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = "${entry.score} pts",
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = NeonPurple
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // XP Progress bar
-                    LinearProgressIndicator(
-                        progress = { levelInfo.progressPercent },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = CyberTeal,
-                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${levelInfo.currentLevelXp} / ${levelInfo.nextLevelXp} XP to Level ${levelInfo.level + 1}",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "Score Breakdown Details",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Start)
+                if (entry == null) "Free" else if (isUser) "You" else nameOf(entry), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = if (isUser) accent() else if (entry == null) colors.onSurfaceVariant else colors.onSurface
             )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Breakdown Rows
-            val basePts = if (entry.basePoints > 0) entry.basePoints else (entry.totalCompletions * 10)
-            BreakdownItemRow(icon = Icons.Default.CheckCircle, iconTint = CyberTeal, title = "Base Completion Points", value = "+$basePts pts")
-            BreakdownItemRow(icon = Icons.Default.Whatshot, iconTint = StreakRose, title = "Multi-Habit Streak Synergy", value = "+${entry.streakSynergyPoints} pts")
-            BreakdownItemRow(icon = Icons.Default.Bolt, iconTint = Color(0xFFFFB300), title = "30-Day Consistency Multiplier", value = "${String.format("%.2f", entry.consistencyMultiplier)}x")
-            BreakdownItemRow(icon = Icons.Default.Star, iconTint = NeonPurple, title = "Perfect Day Bonuses", value = "+${entry.perfectDayBonus} pts")
-            BreakdownItemRow(icon = Icons.Default.MilitaryTech, iconTint = Color(0xFF4CAF50), title = "Milestone Achievements", value = "+${entry.milestoneBonus} pts")
-
-            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                if (entry == null) "" else if (byStreak) days(entry.currentStreak) else points(entry.score),
+                fontSize = 13.sp, color = colors.onSurfaceVariant, maxLines = 1
+            )
+            Spacer(Modifier.height(7.dp))
+            Box(
+                Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(step),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "$rank",
+                    style = PanelTitle.copy(fontSize = 29.sp, lineHeight = 33.sp, color = if (rank == 1) Color(0xFF2B0F00) else if (isDark()) Color(0xFFFFD9BC) else Color(0xFF6E2F05))
+                )
+            }
         }
     }
 }
 
 @Composable
-fun BreakdownItemRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconTint: Color,
-    title: String,
-    value: String
+private fun LeaderboardRow(
+    rank: Int,
+    entry: LeaderboardEntry,
+    isCurrentUser: Boolean,
+    currentSelectedAvatarIndex: Int,
+    byStreak: Boolean,
+    modifier: Modifier = Modifier,
+    shownName: String = if (isCurrentUser) "You" else nameOf(entry)
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier
+        modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (isCurrentUser) accent().copy(alpha = .14f) else Color.Transparent)
+            .then(if (isCurrentUser) Modifier.border(2.dp, accent(), RoundedCornerShape(20.dp)) else Modifier)
+            .testTag("leaderboard_row_${entry.userId}")
+            .semantics(mergeDescendants = true) { }
+            .heightIn(min = RowHeight)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(iconTint.copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
-            }
-            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "$rank", Modifier.width(30.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.width(8.dp))
+        UserAvatar(
+            photoUrl = entry.photoUrl, displayName = nameOf(entry), isCurrentUser = isCurrentUser,
+            currentSelectedAvatarIndex = currentSelectedAvatarIndex, size = 46.dp, avatar = entry.avatar
+        )
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(shownName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (byStreak) points(entry.score) else "${number(entry.currentStreak)} day streak", fontSize = 14.sp, color = colors.onSurfaceVariant, maxLines = 1)
         }
-        Text(text = value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = iconTint)
+        Text(number(if (byStreak) entry.currentStreak else entry.score), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
     }
 }
+
+/** Every point the user has, and where it came from. */
+@Composable
+fun PointsPage(
+    score: ScoreBreakdown,
+    habits: List<Habit>,
+    completions: Int,
+    milestones: List<StreakMilestone>,
+    openToday: OpenToday,
+    onBack: () -> Unit
+) = SubPage("Your points", onBack, "points_page") {
+    val colors = MaterialTheme.colorScheme
+    val level = score.levelInfo
+    Column {
+        Text(number(score.totalScore), fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.ExtraBold, color = colors.onBackground)
+        Text("Level ${level.level}, ${level.title}", fontSize = 16.sp, color = colors.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        FilledBar(level.progressPercent, 12, colors.primary)
+        Spacer(Modifier.height(6.dp))
+        val missing = level.nextLevelXp - level.currentLevelXp
+        if (level.level < 15 && missing > 0) Text("${points(missing)} to level ${level.level + 1}", fontSize = 14.sp, color = colors.onSurfaceVariant)
+    }
+    val parts = listOf(score.basePoints, score.streakSynergyPoints, score.perfectDayBonus, score.milestoneBonus)
+    val largest = parts.max().coerceAtLeast(1)
+    val longest = habits.maxByOrNull { it.streak }?.takeIf { it.streak > 0 }
+    val perfectDays = score.perfectDayBonus / 25
+    val reached = milestones.filter { it.isAchieved }.map { it.targetStreak }
+    TabCard {
+        CardTitle("Where they come from")
+        Spacer(Modifier.height(10.dp))
+        PointsPart(Icons.Rounded.Check, "Habits done", if (completions == 1) "1 time" else "${number(completions)} times", parts[0], largest)
+        RowDivider()
+        PointsPart(Icons.Rounded.LocalFireDepartment, "Streaks", longest?.let { "Longest running: ${it.name}" } ?: "None running yet", parts[1], largest)
+        RowDivider()
+        PointsPart(Icons.Rounded.Pets, "Perfect days", "$perfectDays in the last 30 days, 25 points each", parts[2], largest)
+        RowDivider()
+        PointsPart(
+            Icons.Rounded.Star, "Milestones", if (reached.isEmpty()) "The first one is at 3 days in a row" else "${reached.joinToString(" and ") { days(it) }} in a row", parts[3], largest
+        )
+        RowDivider()
+        Row(Modifier.semantics(mergeDescendants = true) { }) {
+            Text("Together", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+            Text(number(parts.sum()), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(accent().copy(alpha = .14f)).padding(16.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
+            Text("Consistency bonus", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+            Text("× ${String.format(java.util.Locale.getDefault(), "%.2f", score.consistencyMultiplier)}", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = colors.onSurface)
+        }
+        val percent = ((score.consistencyMultiplier - 1) * 200).roundToInt()
+        Text(
+            "You did $percent% of your habits in the last 30 days." + if (percent < 100) " Doing all of them makes it × 1.5." else " It can’t get any better.",
+            fontSize = 14.sp, lineHeight = 19.sp, color = colors.onSurfaceVariant
+        )
+        RowDivider()
+        Row(Modifier.semantics(mergeDescendants = true) { }) {
+            Text("Your points", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.onSurface)
+            Text(number(score.totalScore), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = colors.onSurface)
+        }
+    }
+    FoxStrip(
+        if (openToday.habits == 0) R.drawable.fox_pose_wink else R.drawable.fox_pose_run,
+        when (openToday.habits) {
+            0 -> "Everything is done for today."
+            1 -> "Finish today’s habit and you gain ${points(openToday.points)}."
+            else -> "Finish today’s ${openToday.habits} habits and you gain ${points(openToday.points)}."
+        }
+    )
+}
+
+@Composable
+private fun PointsPart(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, value: Int, largest: Int) =
+    Column(Modifier.semantics(mergeDescendants = true) { }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = accent(), modifier = Modifier.size(23.dp))
+            RowTexts(title, detail, Modifier.weight(1f).padding(horizontal = 11.dp))
+            Text(number(value), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledBar(value.toFloat() / largest)
+    }

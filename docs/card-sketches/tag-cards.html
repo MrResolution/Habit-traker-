@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tag card sketch: Water, Meditation, Journal</title>
+<style>
+  :root { --bg:#F8FAFC; --card:#fff; --line:#E5E7EB; --text:#111827; --muted:#6B7280; --chip:rgba(17,24,39,.06); --ring:rgba(17,24,39,.22); --desk:#E9E7F2;
+    --purple:#8B5CF6; --purple-ink:#6D3FE0; --teal:#0A7F95; --rose:#D92546; --water:#BFE7FB; --waterline:#58C8FA; --glass:#F4FAFE; --glassline:#B9D3E2; --breath:rgba(139,92,246,.13); --page:#FFF9EF; }
+  .dark { --bg:#09090B; --card:#18181B; --line:#2E2E33; --text:#FAFAFA; --muted:#A1A1AA; --chip:rgba(250,250,250,.09); --ring:rgba(250,250,250,.3); --desk:#1C1A24;
+    --purple-ink:#B79CFF; --teal:#3CCFE6; --rose:#FF6B84; --water:#0F4C6D; --waterline:#38B6EE; --glass:#15212A; --glassline:#35505F; --breath:rgba(139,92,246,.24); --page:#211E19; }
+  * { box-sizing:border-box; margin:0 }
+  body { background:var(--desk); color:var(--text); font:14px/1.4 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif; min-height:100vh; display:flex; flex-direction:column; align-items:center; gap:14px; padding:20px 12px 32px }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; -webkit-tap-highlight-color:transparent }
+  button:focus-visible, textarea:focus-visible { outline:3px solid var(--purple); outline-offset:2px }
+  .bar { display:flex; gap:8px }
+  .bar button { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 16px; min-height:44px; font-weight:500 }
+  .phone { width:min(392px,100%); background:var(--bg); border-radius:32px; padding:24px 16px 28px; position:relative; overflow:hidden }
+  .top { background:linear-gradient(110deg,rgba(139,92,246,.25),rgba(6,182,212,.14)); border-radius:24px; padding:18px 20px; display:flex; justify-content:space-between; align-items:center }
+  .top h1 { font-size:20px } .top p { color:var(--muted) } .top b { font-size:22px; font-variant-numeric:tabular-nums }
+  .h { display:flex; justify-content:space-between; align-items:baseline; margin:22px 0 14px } .h h2 { font-size:16px } .h span { color:var(--muted); font-size:12px }
+  .slot { position:relative; isolation:isolate; margin-bottom:16px }
+  .card { position:relative; z-index:1; border-radius:20px; background:var(--card); border:1px solid var(--line); overflow:hidden; transition:transform .18s cubic-bezier(.34,1.56,.64,1) }
+  .card.press { transform:scale(.975) }
+  .hit { position:absolute; inset:0; width:100%; border-radius:20px; z-index:1 }
+  .hit:focus-visible { outline-offset:-4px }
+  .in { position:relative; z-index:2; display:flex; align-items:center; gap:14px; padding:16px; pointer-events:none }
+  .in button, .in textarea { pointer-events:auto }
+  .mid { flex:1; min-width:0 } .mid h3 { font-size:16px; line-height:1.25 } .mid p { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+  .row { display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap }
+  .chip { background:var(--chip); border-radius:8px; padding:4px 10px; font-size:11px; font-weight:700; color:var(--muted) }
+  .pill { position:relative; border-radius:10px; padding:6px 12px; font-size:12px; font-weight:700; background:var(--chip) }
+  .pill::after { content:""; position:absolute; inset:-9px -4px }                 /* 48 px touch area round a small button */
+  .streak { background:var(--chip); border-radius:12px; padding:6px 10px; text-align:center; color:var(--rose); font-weight:700; font-size:11px; min-width:44px }
+  .streak svg { display:block; margin:0 auto; width:24px; height:24px }
+  .ctl { width:44px; height:44px; flex:none; position:relative; display:grid; place-items:center; border-radius:50% } .ctl svg.r { position:absolute; inset:0 }
+  .ctl b { font-size:15px; font-variant-numeric:tabular-nums }
+  /* every card finishes the same way: purple slides across, white text, white tick */
+  .fill { position:absolute; inset:0; background:var(--purple); transform:translateX(-101%); transition:transform .5s cubic-bezier(.4,0,.2,1) }
+  .done .fill { transform:none }
+  .done { color:#fff } .done .mid p, .done .chip, .done .streak { color:#fff } .done .chip, .done .pill, .done .streak { background:rgba(255,255,255,.2) }
+  .tick { stroke-dasharray:30; stroke-dashoffset:30; transition:stroke-dashoffset .28s .12s } .done .tick { stroke-dashoffset:0 }
+  .disc { transition:fill .3s, stroke .3s } .done .disc { fill:#fff; stroke:#fff }
+  .hop svg { animation:hop .5s cubic-bezier(.34,1.56,.64,1) } @keyframes hop { 40% { transform:scale(1.35) } }
+  .pts { position:absolute; left:14px; top:2px; z-index:3; font-weight:700; font-size:12px; color:#fff; opacity:0; pointer-events:none } .pts.go { animation:pts 1s ease-out } @keyframes pts { 15% { opacity:1 } 100% { opacity:0; transform:translateY(-22px) } }
+  /* the fox pops up behind a finished card */
+  .fox { position:absolute; z-index:0; left:22px; top:0; width:92px; transform:translateY(12px); transition:transform .28s ease-in; pointer-events:none } .fox svg { display:block; width:100% }
+  .say { position:absolute; z-index:4; left:118px; top:-34px; background:var(--text); color:var(--bg); font-weight:500; font-size:12px; padding:6px 12px; border-radius:12px 12px 12px 3px; opacity:0; transform:scale(.8); transform-origin:0 100%; transition:.18s; pointer-events:none; white-space:nowrap }
+  .peek .fox { transform:translateY(-73px); transition:transform .45s cubic-bezier(.34,1.56,.64,1) } .peek .say { opacity:1; transform:none; transition-delay:.2s }
+  /* water */
+  .water .card { background:none; border:0; overflow:visible; height:124px } .water .in { height:100%; padding-right:72px } .water .hit { border-radius:20px 60px 60px 20px } .bottle { position:absolute; inset:0; width:100%; height:100% }
+  .water .fill2 { transform:translateX(-101%); transition:transform .5s cubic-bezier(.4,0,.2,1) } .water .done .fill2 { transform:none }
+  .water .card:not(.done) .chip, .water .card:not(.done) p { color:color-mix(in srgb,var(--text) 78%,var(--water)) }
+  /* meditation */
+  .halo { position:absolute; left:38px; top:50%; width:52px; height:52px; margin:-26px; border-radius:50%; background:var(--breath); transform:scale(0); transition:transform .6s ease-out } .halo.b { transition-delay:.12s }
+  .run .halo { transform:scale(1.3); transition:transform 3.4s cubic-bezier(.45,0,.55,1) } .run.inhale .halo.a { transform:scale(13) } .run.inhale .halo.b { transform:scale(8) } .done .halo { transform:scale(0) }
+  .sw { display:grid } .sw > * { grid-area:1/1; transition:opacity .35s } .sw .off { opacity:0; visibility:hidden }
+  /* journal */
+  .faces { display:flex; justify-content:space-between; margin-top:12px } .face { width:54px; padding:3px 0 5px; border-radius:14px; font-size:11px; font-weight:500; color:var(--muted); transition:transform .2s cubic-bezier(.34,1.56,.64,1) } .face svg { width:46px; display:block; margin:0 auto 2px } .face:active { transform:scale(.88) } .face:hover { background:var(--chip) }
+  .ask { transition:opacity .2s } .journal .card { transition:transform .18s, height .35s cubic-bezier(.4,0,.2,1) } .week { display:flex; gap:5px } .week i { width:14px; height:14px; border-radius:5px; background:var(--chip) } .done .week i.n { background:rgba(255,255,255,.25) }
+  .got svg.f { width:50px; margin:-3px } textarea { width:100%; margin-top:10px; border:0; border-radius:12px; padding:10px 12px; font:inherit; background:#fff; color:#111827; resize:none; height:62px; display:block }
+  .snack { position:absolute; left:16px; right:16px; bottom:16px; z-index:20; background:var(--text); color:var(--bg); border-radius:14px; padding:6px 6px 6px 16px; display:flex; justify-content:space-between; align-items:center; min-height:52px; transform:translateY(90px); transition:transform .25s cubic-bezier(.4,0,.2,1) } .snack.on { transform:none } .snack button { font-weight:700; padding:10px 14px; min-height:44px }
+  .note { color:var(--muted); font-size:12px; text-align:center; max-width:392px }
+  .water h3, .water p { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  @media (max-width:400px) { .water .chip { display:none } .water .in { gap:10px; padding-left:12px; padding-right:58px } }
+  @media (prefers-reduced-motion:reduce) { *,*::before,*::after { transition-duration:.01ms!important; animation-duration:.01ms!important; transition-delay:0s!important } .run.inhale .halo { transform:scale(1.3)!important } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <clipPath id="skull"><path d="M-255 54Q-228 22-212-14C-176-108-96-156 0-156C96-156 176-108 212-14Q228 22 255 54C204 112 108 176 0 176C-108 176-204 112-255 54Z"/></clipPath>
+  <clipPath id="ear"><path d="M56-130C84-192 134-240 211-266C238-204 246-150 242-100Q238-50 208 4Z"/></clipPath>
+  <clipPath id="mask"><path d="M-261 57C-216 18-152 16-106 37C-80 50-60 60-30 60H30C60 60 80 50 106 37C152 16 216 18 261 57L330 280H-330Z"/></clipPath>
+  <g id="earR"><path d="M56-130C84-192 134-240 211-266C238-204 246-150 242-100Q238-50 208 4Z" fill="#f1761d"/><path clip-path="url(#ear)" d="M120-290H260V-166L220-180L196-240L170-202L122-222Z" fill="#0d0508"/><path d="M199-240Q174-176 148-120L183-126L171-104Q186-74 196-46Q224-104 220-160Q216-206 199-240Z" fill="#fff"/></g>
+  <g id="head"><use href="#earR"/><use href="#earR" transform="scale(-1 1)"/><g clip-path="url(#skull)"><path d="M-300-200H300V200H-300Z" fill="#f1761d"/><g clip-path="url(#mask)"><path d="M-300 0H300V200H-300Z" fill="#fff"/><path d="M0 0H76V200H0Z" fill="#e7e0df"/></g></g><path d="M-255 54C-204 112-108 176 0 176C108 176 204 112 255 54" fill="none" stroke="#c9b5b0" stroke-width="9" stroke-linecap="round"/><path d="M-26 52Q0 45 26 52Q44 57 34 70Q18 88 5 95Q0 98-5 95Q-18 88-34 70Q-44 57-26 52Z" fill="#4a0f38"/></g>
+</defs></svg>
+
+<div class="bar"><button id="theme">Dark mode</button><button id="reset">Start over</button></div>
+<main class="phone">
+  <section class="top"><div><h1>Daily Progress</h1><p id="sum"></p></div><b id="pct"></b></section>
+  <div class="h"><h2>Daily Goals</h2><span>Tap the cards</span></div>
+  <div class="slot water" id="water"></div>
+  <div class="slot med" id="med"></div>
+  <div class="slot journal" id="journal"></div>
+  <div class="slot plain" id="plain"></div>
+  <div class="snack" role="status"><span></span><button></button></div>
+</main>
+<p class="note">Sketch only. The timer is sped up here, so 10 minutes takes about 20 seconds.</p>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const INK = '#4a0f38', st = `fill="none" stroke="${INK}" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"`;
+const eyes = d => [-1, 1].map(s => `<g transform="translate(${s * 116} 0) scale(${s} 1)">${d}</g>`).join(''), oval = `<ellipse rx="31" ry="40" fill="${INK}"/><circle cx="-9" cy="-14" r="11" fill="#fff"/>`;
+const MOODS = {
+  Great: { c: '#F59E0B', d: eyes(`<path d="M-36 14C-26-28 26-28 36 14" ${st}/>`) + `<path d="M-64 98C-50 126-15 128 0 112C15 128 50 126 64 98C62 152 30 166 0 166C-30 166-62 152-64 98Z" fill="#7c1f3d" stroke="${INK}" stroke-width="15" stroke-linejoin="round"/>` },
+  Good: { c: '#10B981', d: eyes(oval) + `<path d="M-58 98C-46 126-14 128 0 112C14 128 46 126 58 98" ${st}/>` },
+  Okay: { c: '#06B6D4', d: eyes(oval) + `<path d="M0 92V120M-38 121H38" ${st}/>` },
+  Low: { c: '#6D8BF0', d: eyes(`<g transform="translate(0 6)">${oval}</g><path d="M-26-66L28-52" ${st}/>`) + `<path d="M-42 134C-28 112 28 112 42 134" ${st}/>` },
+  Rough: { c: '#9A7BD0', d: eyes(`<path d="M-34-4C-24 24 24 24 34-4" ${st}/><path d="M-28-66L28-44" ${st}/>`) + `<path d="M-46 134C-34 112-14 116 0 128C14 116 34 112 46 134" ${st}/><path d="M-120 36c14 22 20 30 20 42a20 20 0 0 1-40 0c0-12 6-20 20-42Z" fill="#58c8fa"/>` },
+};
+const face = (m, c = '') => `<svg class="${c}" viewBox="-270-290 540 480" aria-hidden="true"><use href="#head"/>${MOODS[m].d}</svg>`;
+const FLAME = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.48 12.35c-1.57-4.08-7.16-4.3-5.81-10.23c.1-.44-.37-.78-.75-.55C9.29 3.71 6.68 8 8.87 13.62c.18.46-.36.89-.75.59c-1.81-1.37-2-3.34-1.84-4.75c.06-.52-.62-.77-.91-.34C4.69 10.16 4 11.84 4 14.37c.38 5.6 5.11 7.32 6.81 7.54c2.43.31 5.06-.14 6.95-1.87c2.08-1.93 2.84-5.01 1.72-7.69Z"/></svg>';
+const streak = n => `<div class="streak" aria-label="${n} day streak">${FLAME}<span>${n}d</span></div>`, tick = `<path class="tick" d="M14.5 22.5L20 28L30 17" fill="none" stroke="#8B5CF6" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+const extras = '<span class="pts" aria-hidden="true">+10 pts</span>', behind = () => `<div class="fox" aria-hidden="true">${face('Great')}</div><div class="say" role="status"></div>`;
+let S, timers = {}; const buzz = v => navigator.vibrate && navigator.vibrate(v);
+
+function peek(id, lines) { document.querySelectorAll('.peek').forEach(e => e.classList.remove('peek')); const el = $('#' + id), k = 'fox'; $('.say', el).textContent = lines[Math.floor(Math.random() * lines.length)]; el.classList.add('peek'); clearTimeout(timers[k]); timers[k] = setTimeout(() => el.classList.remove('peek'), 2300); }
+function finish(id, lines) { const el = $('#' + id); $('.card', el).classList.add('done'); $('.streak', el).classList.add('hop'); $('.pts', el).classList.add('go'); $('.streak span', el).textContent = S[id].streak + 1 + 'd'; buzz([12, 40, 18]); peek(id, lines); sum(); }
+function unfinish(id) { const el = $('#' + id); $('.card', el).classList.remove('done'); $('.streak', el).classList.remove('hop'); $('.pts', el).classList.remove('go'); $('.streak span', el).textContent = S[id].streak + 'd'; el.classList.remove('peek'); sum(); }
+function snack(text, label, fn) { const s = $('.snack'); $('span', s).textContent = text; const b = $('button', s); b.textContent = label; b.onclick = () => { s.classList.remove('on'); fn(); }; s.classList.add('on'); clearTimeout(timers.s); timers.s = setTimeout(() => s.classList.remove('on'), 4000); }
+function sum() { const n = Object.values(S).filter(x => x.done).length; $('#sum').textContent = `${n} of 4 habits done today`; $('#pct').textContent = n * 25 + '%'; }
+const press = c => { c.addEventListener('pointerdown', e => { if (e.target.closest('.hit')) c.classList.add('press'); }); for (const e of ['pointerup', 'pointerleave', 'pointercancel']) c.addEventListener(e, () => c.classList.remove('press')); };
+
+// ---------- water: the card is a clear bottle lying down; every tap is one glass ----------
+const GOAL = 5, SHAPE = 'M20 1H288C310 1 311 35 329 36H339V88H329C311 89 310 123 288 123H20A19 19 0 0 1 1 104V20A19 19 0 0 1 20 1Z'; let W;
+function waterCard() {
+  $('#water').innerHTML = behind() + `<div class="card"><svg class="bottle" viewBox="0 0 360 124" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="bt"><path d="${SHAPE}"/></clipPath></defs>
+    <path d="${SHAPE}" fill="var(--glass)"/><g clip-path="url(#bt)"><path class="w2" fill="var(--waterline)" opacity=".5"/><path class="w1" fill="var(--water)"/><g class="bub" fill="#fff" opacity=".75"></g><rect class="fill2" width="360" height="124" fill="var(--purple)"/><path d="M26 12H280" stroke="#fff" stroke-opacity=".22" stroke-width="4" stroke-linecap="round"/></g>
+    <path d="${SHAPE}" fill="none" stroke="var(--glassline)" stroke-width="2"/><rect x="338" y="29" width="21" height="66" rx="6" fill="#8B5CF6"/><path d="M345 38V86M352 38V86" stroke="#fff" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/></svg>
+    <button class="hit"></button>${extras}<div class="in"><div class="ctl"><svg class="r" viewBox="0 0 44 44"><circle class="disc" cx="22" cy="22" r="17" fill="none"/><g class="seg" fill="none" stroke-width="4" stroke-linecap="round"></g>${tick}</svg><b></b></div>
+    <div class="mid"><h3>Drink water</h3><p></p><div class="row"><span class="chip">Water</span><button class="pill" aria-label="Put one glass back">− 1 glass</button></div></div>${streak(6)}</div></div>`;
+  const el = $('#water'); W = { lv: 1, v: 0, tg: 1, slosh: 0, sv: 0, t: 0, on: false }; press($('.card', el));
+  $('.hit', el).onclick = () => { if (S.water.done) return snack('Done for today', 'Put one back', () => sip(-1)); sip(1); }; $('.pill', el).onclick = () => sip(-1); drawWater(); wave();
+}
+function sip(d) {
+  const s = S.water, was = s.done; s.n = clamp(s.n + d, 0, GOAL); s.done = s.n === GOAL; W.tg = 1 - s.n / GOAL; W.sv += d * 95; if (!calm && d > 0 && !s.done) bubbles(); drawWater();
+  if (s.done && !was) finish('water', ['Burp. Excuse me.', 'I am 90% puddle now.', 'Refill? No? Fine.']); else { if (was) unfinish('water'); buzz(8); } if (!W.on) { W.on = true; W.last = performance.now(); requestAnimationFrame(tickWater); }
+}
+function drawWater() {
+  const n = S.water.n, el = $('#water'), a = 72, g = 24; $('.seg', el).innerHTML = [...Array(GOAL)].map((_, i) => { const r = d => { const t = (d - 90) * Math.PI / 180; return `${22 + 19 * Math.cos(t)} ${22 + 19 * Math.sin(t)}`; }; return `<path d="M${r(i * a + g / 2)}A19 19 0 0 1 ${r(i * a + a - g / 2)}" stroke="${S.water.done ? 'transparent' : i < n ? '#1E9BD7' : 'var(--ring)'}"/>`; }).join('');
+  $('.ctl b', el).textContent = S.water.done ? '' : n; $('p', el).textContent = S.water.done ? 'Bottle empty. 5 of 5 glasses' : n ? `${n} of ${GOAL} glasses` : `${GOAL} glasses today`; $('.pill', el).style.visibility = n && !S.water.done ? 'visible' : 'hidden';
+  $('.hit', el).setAttribute('aria-label', `Drink water, ${n} of ${GOAL} glasses. ${S.water.done ? 'Done' : 'Tap to add a glass'}`);
+}
+function wave() { const y = 124 - 106 * W.lv, p = (o, k) => { let d = `M0 126V${y + o}`; for (let x = 0; x <= 360; x += 12) { const u = x / 360 - .5; d += `L${x} ${y + o + W.slosh * (u * 1.6 * k + .22 * Math.sin(x / 34 + W.t * 7 * k))}`; } return d + 'V126Z'; }; const h = W.lv < .004; $('#water .w1').setAttribute('d', h ? '' : p(2.5, 1)); $('#water .w2').setAttribute('d', h ? '' : p(0, .8)); }
+function tickWater(now) {                     // springs run only after a tap, then stop completely
+  let dt = Math.min(.033, (now - W.last) / 1000); W.last = now; for (let i = 0; i < 4; i++) { const h = dt / 4; W.v += (170 * (W.tg - W.lv) - 17 * W.v) * h; W.lv += W.v * h; W.sv += (-95 * W.slosh - 3.4 * W.sv) * h; W.slosh += W.sv * h; } W.t += dt; W.lv = clamp(W.lv, 0, 1.02);
+  if (calm || (Math.abs(W.slosh) < .12 && Math.abs(W.sv) < 1 && Math.abs(W.tg - W.lv) < .002)) { W.lv = W.tg; W.slosh = W.sv = W.v = 0; W.on = false; } wave(); if (W.on) requestAnimationFrame(tickWater);
+}
+function bubbles() { const g = $('#water .bub'); for (let i = 0; i < 5; i++) { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'), x = 70 + Math.random() * 210, y = 116, up = Math.max(0, 106 * W.tg - 10); c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 2 + Math.random() * 3.5); g.append(c); c.animate([{ transform: 'none', opacity: .9 }, { transform: `translate(${Math.random() * 16 - 8}px,${-up}px)`, opacity: 0 }], { duration: 700 + Math.random() * 500, delay: i * 60, easing: 'ease-out', fill: 'both' }).onfinish = () => c.remove(); } }
+
+// ---------- meditation: the card breathes while the timer runs ----------
+const MIN = 10, SPEED = 30, C = 2 * Math.PI * 19;
+function medCard() {
+  $('#med').innerHTML = behind() + `<div class="card"><i class="halo a"></i><i class="halo b"></i><i class="fill"></i><button class="hit"></button>${extras}<div class="in"><div class="ctl"><svg class="r" viewBox="0 0 44 44"><circle class="disc" cx="22" cy="22" r="19" fill="none" stroke="var(--ring)" stroke-width="2.5"/><circle class="arc" cx="22" cy="22" r="19" fill="none" stroke="#8B5CF6" stroke-width="4" stroke-linecap="round" transform="rotate(-90 22 22)" stroke-dasharray="${C}" stroke-dashoffset="${C}"/><path class="ic" fill="var(--purple-ink)"/>${tick}</svg></div>
+    <div class="mid"><div class="sw"><h3 class="t0">Meditate</h3><h3 class="t1 off">Breathe in</h3><h3 class="t2 off">Breathe out</h3></div><p></p><div class="row"><span class="chip">Meditation</span><button class="pill"></button></div></div>${streak(11)}</div></div>`;
+  const el = $('#med'); press($('.card', el)); $('.hit', el).onclick = () => { const s = S.med; if (s.done) return snack('Done for today', 'Undo', medReset); s.run = !s.run; s.last = performance.now(); if (s.run) { s.began = true; s.ph = 0; if (!s.loop) { s.loop = true; requestAnimationFrame(medTick); } } buzz(8); drawMed(); };
+  $('.pill', el).onclick = () => { S.med.done ? medReset() : medDone(); }; drawMed();
+}
+function medReset() { const s = S.med; Object.assign(s, { done: false, run: false, began: false, sec: 0 }); unfinish('med'); drawMed(); }
+function medDone() { const s = S.med; s.run = false; s.done = true; drawMed(); finish('med', ['I only peeked once.', 'So calm. Very smug.', 'I floated. You missed it.']); }
+function medTick(now) { const s = S.med; if (!s.run) { s.loop = false; return; } const dt = Math.min(.1, (now - s.last) / 1000); s.last = now; s.sec += dt * SPEED; s.ph += dt; if (s.sec >= MIN * 60) { s.loop = false; return medDone(); } drawMed(); requestAnimationFrame(medTick); }
+function drawMed() {
+  const s = S.med, el = $('#med'), c = $('.card', el), left = Math.ceil(MIN * 60 - s.sec), inh = s.run && s.ph % 7 < 3.5, show = !s.run ? 0 : inh ? 1 : 2; c.classList.toggle('run', s.run); c.classList.toggle('inhale', inh); [0, 1, 2].forEach(i => $('.t' + i, el).classList.toggle('off', i !== show));
+  $('.arc', el).setAttribute('stroke-dashoffset', C * (1 - s.sec / MIN / 60)); $('.arc', el).style.opacity = s.done || !s.began ? 0 : 1; $('.ic', el).setAttribute('d', s.done ? '' : s.run ? 'M16.5 15h4v14h-4zM23.5 15h4v14h-4z' : 'M18 14.5v15l12-7.5z');
+  $('p', el).textContent = s.done ? '10 minutes, nicely done' : s.began ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left${s.run ? '' : ', paused'}` : `${MIN} minutes`; $('.pill', el).textContent = s.done ? 'Undo' : s.began ? 'Finish now' : 'Already did it'; $('.hit', el).setAttribute('aria-label', s.done ? 'Meditation done' : s.run ? 'Pause meditation' : 'Start meditation, 10 minutes');
+}
+
+// ---------- journal: one tap on a face is today's entry; writing is optional ----------
+const PAST = ['Good', 'Okay', 'Great', 'Low', 'Good', 'Great'];
+function journalCard() {
+  const s = S.journal, el = $('#journal'), week = `<div class="week" aria-label="Moods this week">${PAST.map(m => `<i style="background:${MOODS[m].c}" title="${m}"></i>`).join('')}<i class="n" ${s.mood ? `style="background:${MOODS[s.mood].c};outline:2px solid #fff"` : ''}></i></div>`;
+  if (!s.done) { el.innerHTML = behind() + `<div class="card"><i class="fill"></i>${extras}<div class="in" style="display:block"><div style="display:flex;gap:14px;align-items:center"><div class="mid"><h3>How was today?</h3><div class="row"><span class="chip">Journal</span>${week}</div></div>${streak(3)}</div><div class="faces">${Object.keys(MOODS).map(m => `<button class="face" data-m="${m}">${face(m)}${m}</button>`).join('')}</div></div></div>`;
+    el.querySelectorAll('.face').forEach(b => b.onclick = () => { s.mood = b.dataset.m; s.done = true; const h = $('.card', el).offsetHeight; journalCard(); const c = $('.card', el), to = c.offsetHeight; c.classList.remove('done'); c.style.height = h + 'px'; c.offsetHeight; c.style.height = to + 'px'; setTimeout(() => c.style.height = '', 380);
+      finish('journal', { Great: ['Ooh, tell me everything.'], Good: ['Good? I will take it.'], Okay: ['Okay is allowed.'], Low: ['I saved you a warm spot.'], Rough: ['That sounds hard. I am here.'] }[s.mood]); }); }
+  else { el.innerHTML = behind() + `<div class="card done"><i class="fill"></i>${extras}<div class="in" style="display:block"><div style="display:flex;gap:14px;align-items:center"><div class="ctl got">${face(s.mood, 'f')}</div><div class="mid"><h3>Today: ${s.mood.toLowerCase()}</h3><p class="line"></p><div class="row">${week}</div></div>${streak(s.streak + 1)}</div><div class="row"><button class="pill wr">${s.open ? 'Save' : s.text ? 'Edit note' : 'Write a line'}</button><button class="pill ch">Change mood</button></div>${s.open ? '<textarea aria-label="Journal note" placeholder="One line is plenty"></textarea>' : ''}</div></div>`;
+    $('.fox svg', el).outerHTML = face(s.mood === 'Rough' || s.mood === 'Low' ? 'Good' : 'Great'); $('.line', el).textContent = s.text ? 'Note saved, kept private' : 'Saved. Add words if you like'; const ta = $('textarea', el); if (ta) { ta.value = s.text; ta.focus({ preventScroll: true }); }
+    $('.wr', el).onclick = () => { if (s.open) s.text = $('textarea', el).value.trim(); s.open = !s.open; journalCard(); }; $('.ch', el).onclick = () => { Object.assign(s, { done: false, mood: null, open: false }); journalCard(); sum(); }; }
+}
+
+// ---------- today's ordinary card, for comparison ----------
+function plainCard() { $('#plain').innerHTML = behind() + `<div class="card"><i class="fill"></i><button class="hit" aria-label="Call Grandma"></button>${extras}<div class="in"><div class="ctl"><svg class="r" viewBox="0 0 44 44"><circle class="disc" cx="22" cy="22" r="16" fill="var(--chip)" stroke="var(--ring)" stroke-width="1.5"/>${tick}</svg></div><div class="mid"><h3>Call Grandma</h3><p>Any habit without its own card</p><div class="row"><span class="chip">Other</span></div></div>${streak(2)}</div></div>`; const el = $('#plain'); press($('.card', el)); $('.hit', el).onclick = () => { const s = S.plain; if (s.done) return snack('Done for today', 'Undo', () => { s.done = false; unfinish('plain'); }); s.done = true; finish('plain', ['Victory dance time!', 'She likes me more.']); }; }
+
+function start() { Object.values(timers).forEach(clearTimeout); $('.snack').classList.remove('on'); document.querySelectorAll('.slot').forEach(e => e.classList.remove('peek')); S = { water: { n: 0, streak: 6 }, med: { sec: 0, streak: 11, run: false, began: false, done: false }, journal: { text: '', streak: 3 }, plain: { streak: 2 } }; waterCard(); medCard(); journalCard(); plainCard(); sum(); }
+$('#reset').onclick = start; $('#theme').onclick = e => { const d = document.body.classList.toggle('dark'); e.target.textContent = d ? 'Light mode' : 'Dark mode'; }; start();
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+Create one square 2048x2048 sprite sheet with exactly 9 separate avatar parts for a "build your own avatar" app. Match the attached reference portraits' art style exactly, as if the parts were cut out of them. Use the references for style and proportions only: do not redraw finished portraits.
+
+STYLE
+- Flat vector illustration: solid colour shapes with crisp, clean edges.
+- NO outlines around shapes. No gradients, texture, highlights, glow, 3D or drop shadows.
+- Bold, simplified shapes: smooth curves mixed with a few sharp corners.
+- Everything is in the same three-quarter view, with the face turned toward the LEFT side of the image. Never front-facing, never mirrored.
+
+COLOURS (flat, use only these)
+- Skin #F47272, skin shadow #B53C3E
+- Hair, eyebrows, facial hair #28213F, one solid colour with no strand lines
+- Eyes #1C1C1E, nose and mouth lines #6B1420, teeth #FFFFFF
+- Clothes #257E7E, trim #EAA21E, secondary clothing colour #28213F
+- Cap #24426C, beanie and headscarf #B43C3C
+
+LAYOUT
+- An invisible grid of 3 columns x 3 rows: 9 equal square cells, one part centred in each.
+- Leave at least 10% empty background on every side of each part. Nothing touches or crosses into another cell.
+- Background: pure flat green #00FF00 everywhere, including inside every opening or hole.
+- NO text, numbers, labels, grid lines, borders, frames or background circles.
+
+PARTS (left to right, top to bottom)
+Parts 1 to 6 are clothes: shoulders and upper chest only, cut off straight at the bottom, open at the neck. No skin, no neck, no head.
+1. Crew-neck top with a thick yellow collar band.
+2. Blouse with a tall open collar and scalloped edges.
+3. Open shirt with a large pointed dark collar and a small piece of yellow undershirt.
+4. Hoodie with a thick dark hood folded around the neck.
+5. Turtleneck with a tall folded collar.
+6. V-neck sweater with a yellow trim band.
+Parts 7 to 9 are mouths only: no lips outline, no face, no skin.
+7. Wide one-sided smirk line, with a short chin line below it.
+8. Big open happy laugh, dark red #6B1420 inside with a white strip of upper teeth.
+9. Calm, neutral, almost straight line.
+
+SCALE: all 6 clothes are drawn at one identical scale, with neck openings that fit the neck of Head A, the first head in the attached heads sheet. Mouths are enlarged to about half the cell width.
+
+FINAL CHECK: exactly 9 parts in a 3x3 grid, in this order. No outlines, no labels, no finished portraits, one flat green background, everything facing left.

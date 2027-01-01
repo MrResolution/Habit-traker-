@@ -9,6 +9,7 @@ import android.os.Build
 import com.example.data.AppDatabase
 import com.example.data.FirestoreRepository
 import com.example.data.ScoringEngine
+import com.example.data.ThemePreferences
 import com.example.util.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,9 @@ class LeaderboardReminderReceiver : BroadcastReceiver() {
                     }
                 }
 
-                NotificationHelper.showWeeklyLeaderboardSummaryNotification(context, userRank, userScore)
+                if (uid != null && ThemePreferences.getInstance(context).isOnLeaderboard.value) {
+                    NotificationHelper.showWeeklyLeaderboardSummaryNotification(context, userRank, userScore)
+                }
 
                 // Reschedule for next Sunday
                 scheduleWeeklyLeaderboardReminder(context)

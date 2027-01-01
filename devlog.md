@@ -5,11 +5,65 @@ A comprehensive record of architecture decisions, feature milestones, bug invest
 ---
 
 ## 📑 Table of Contents
-1. [Active Sprint & Repository Hygiene (September 2026)](#active-sprint--repository-hygiene-september-2026)
-2. [Version 1.1.2 / 1.1.1 - Gestures, Haptics & Stability Overhaul](#version-112--111---gestures-haptics--stability-overhaul-september-2026)
-3. [Version 1.1.0 - In-App Updates, Auth Redesign & Onboarding](#version-110---in-app-updates-auth-redesign--onboarding-august-2026)
-4. [Technical Deep-Dives & Architecture Patterns](#technical-deep-dives--architecture-patterns)
-5. [Roadmap & Horizons](#roadmap--horizons)
+1. [Fox Celebrations (December 2026)](#fox-celebrations-december-2026)
+2. [Active Sprint & Repository Hygiene (September 2026)](#active-sprint--repository-hygiene-september-2026)
+3. [Version 1.1.2 / 1.1.1 - Gestures, Haptics & Stability Overhaul](#version-112--111---gestures-haptics--stability-overhaul-september-2026)
+4. [Version 1.1.0 - In-App Updates, Auth Redesign & Onboarding](#version-110---in-app-updates-auth-redesign--onboarding-august-2026)
+5. [Technical Deep-Dives & Architecture Patterns](#technical-deep-dives--architecture-patterns)
+6. [Roadmap & Horizons](#roadmap--horizons)
+
+---
+
+## Fox Celebrations (December 2026)
+
+- **What it is**: `FoxCelebrationOverlay` grows out of the completed card's bounds, plays one of eight clips, and shrinks back. `HabitActivity` picks the fox from a custom category, then the habit's name, then the built-in category.
+- **Why video clips**: The references in `app-animations/fox-animations` are canvas programs. `node app-animations/render-app-clips.mjs` renders only their fox scene into `res/raw/fox_*.mp4`; the headline, points and streak are native Compose, so they show real values.
+- **Encoding matters**: Clips are BT.601 without B-frames. With BT.709 and B-frames, the emulator's decoder showed broken blocks and a darker purple than the `#6D247F` around the clip.
+- **Music, not effects**: `app-animations/fox-music.mjs` composes one short acoustic piece per fox, timed to its movements, and all eight share a rising three-note motif at the headline. The instruments are computed, so there are no samples to license. After changing a piece, run `node app-animations/render-app-clips.mjs --sound-only` to update the clips without re-rendering their pictures. The note for ticking a habit (`res/raw/task_check.wav`) is the piece called `tick` in the same file.
+- **What a toggle reports**: `toggleHabitCompletion` returns a `HabitToggle` with the saved habit, its previous streak and whether the day is now complete, so the fox can show real numbers. Both streaks count from the real current day.
+
+### Interactive cards
+
+- **Goal**: `HabitGoal` reads unit and amount from the habit's name or description, else a usual amount. `Habit.goalAmount` overrides it (`PLAIN` = the ordinary card). A built-in category alone never gives a habit an interactive card.
+- **Progress**: one `habit_progress` row per habit and day. Whether a day counts is still decided by `habit_logs` alone, so streaks, scores and widgets did not change. The last 14 days are part of the cloud backup.
+- **Timers** are a start time in the database, not a running service. A card on screen finishes its own timer; otherwise `HabitTimerReceiver` does, two seconds later. Nights count for the day of waking up.
+- **The running timer outside the app**: `LiveTimerNotification` is an ordinary notification that asks to be promoted to a Live Update (Android 16+). The system counts down by itself, so there is no service. Its bar moves when a part of the goal begins, by an alarm that does not wake the phone. `HabitTimerReceiver.start` and `cancel` are the only places that show and remove it. Moving the bar never brings back one that was swiped away. Its channel makes no sound but has the default importance: Android hides silent ones on the lock screen.
+- **Database version 6** has a real migration. The blanket `fallbackToDestructiveMigration()` is gone: a missing migration now fails loudly instead of erasing habits. Installing an older build (version 5) over this one would still erase the local data.
+- **Drawing**: `CardScenes.kt` follows the Today screens in `docs/animation-references`, in dp and without images.
+
+---
+
+## Today Screen (December 2026)
+
+- **`TodayTab.kt`** draws it and `TodayPlan` decides what is open, done and next, and how full each day of the week was. Habits do not count on days before they were created.
+- **Order**: by the first reminder of the day, then habits without one, sleep last. It does not depend on progress, so a card never jumps away while it is being tapped.
+- **Settling**: A habit that was just finished stays a card until the fox is gone and a second has passed (`settledIds`), then moves to the Done rows. An opened row is the same `ActivityCard`, so undoing works in one place.
+- **Perfect day**: `HeaderSection` still holds the hold-to-celebrate effect; Today gives it the fox as its resting content.
+
+---
+
+## Insights, Board, Settings and New Habit (December 2026)
+
+- **Design**: The canvas "Habit Tracker onboarding directions", pages Insights, Board, Settings and New habit.
+- **Pages over the tabs**: `MainDashboard` keeps a list of open pages (`"new"`, `"points"`, `"habit:3"`, `"edit:3"`). The last one is shown and the back button closes it. `SubPage` in `Parts.kt` is their frame.
+- **Numbers**: `Insights.kt` has no Android code. A running week is compared with the same weekdays of the week before. Weekly habits miss no single day. `OpenToday` runs the real scoring twice, because finishing a habit is worth more than its base points.
+- **Old members**: Versions up to 1.1.2 put everybody on the leaderboard. When the own entry is found although the choice says no, the choice is corrected to yes. Leaving needs the `allow delete` rule to be deployed.
+- **Rank animation**: A row moves by `RowHeight + RowSpace` per rank. Change the row's look and these two must still match it.
+- **Not built yet**: Saving and restoring a copy, the time of the last backup, changing the password, and deleting the account. They need more than a screen, so Settings does not show them.
+- **Known**: Reminders of weekly habits come every day, and the page says so.
+- **Looking at them without a phone**: `./gradlew testDebugUnitTest --tests '*TabsTest' -Proborazzi.test.record=true` draws them into `app/build/outputs/roborazzi/tabs_*.png`, the leaderboard with made-up people.
+
+---
+
+## Onboarding (December 2026)
+
+- **Flow**: `OnboardingScreen` holds the steps; `AppRoot` holds which step it is, because signing in half-way swaps the screens around it. Habits to start with are in `StarterHabit`.
+- **Guests**: Habits made without an account are owned by `GuestData.OWNER`. On sign-in the account's backup is loaded first and the guest's habits are merged into it (`GuestData.mergedInto`). The owner only changes once that worked, so a failed or interrupted sign-in is simply repeated and can never overwrite a backup.
+- **Leaderboard**: Opt-in. Leaving deletes the entry, which needs the `allow delete` rule in `firestore.rules` to be deployed.
+- **Leaderboard listener**: It is started again for every signed-in user. One that was started signed out is refused by the rules and never recovers.
+- **`res/raw/keep.xml`** keeps the avatar layers in release builds. They are looked up by name, so the resource shrinker removed them.
+- **Fox pictures**: `node app-animations/render-poses.mjs` draws them from the code of the fox clips. `fox_pose_*` is trimmed, for small places. `fox_large_*` is for the onboarding, and has the fox in its middle rather than the fox with its tail.
+- **Unit tests need Java 21**: Robolectric cannot run Android 16 or 17 on Java 17. Tests that depend on the Android version run on 14 and 17.
 
 ---
 
@@ -70,6 +124,7 @@ A comprehensive record of architecture decisions, feature milestones, bug invest
   - Migrated reminder alarms from `setExactAndAllowWhileIdle()` to `AlarmManager.setAlarmClock()`.
   - Bypasses aggressive OEM background process killers, Android Doze mode, and app standby buckets to ensure zero-minute delay at scheduled check-in times.
   - Zeroed out `Calendar.MILLISECOND` to avoid minute-boundary misalignment.
+  - **Permission (December 2026)**: On Android 14+ new installs were not allowed exact alarms, so reminders came up to an hour late. The app now declares `USE_EXACT_ALARM`, which is granted on installation. Google Play accepts it only for alarm, timer and calendar apps, so review it before publishing there.
 - **Smart Notification Suite**:
   - **"It's Do All!" Milestone**: Fires immediately when 100% of daily habits are checked off.
   - **8:30 PM Incomplete Activities Reminder**: Evaluates remaining tasks at 8:30 PM and notifies the user of unfinished habits (silent if all tasks are complete).
